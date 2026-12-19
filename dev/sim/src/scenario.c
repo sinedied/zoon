@@ -393,9 +393,16 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 NEED(2);
                 x->type = EXP_UNCHANGED;
             } else if (!strcmp(k, "peak_below") || !strcmp(k, "voice_peak_below")) {
-                NEED(3);
-                if (!num(argv[2], &x->value)) FAIL("expect %s DBFS", k);
                 x->type = k[0] == 'p' ? EXP_PEAK_BELOW : EXP_VOICE_PEAK_BELOW;
+                if (argc != 3 && (argc != 5 || x->type != EXP_PEAK_BELOW)) NEED(3);
+                if (!num(argv[2], &x->value)) FAIL("expect %s DBFS", k);
+                x->to = INT64_MAX;
+                if (argc == 5) {
+                    if (!num(argv[3], &d) || !num(argv[4], &d2) || d < 0 || d2 <= d)
+                        FAIL("expect peak_below DBFS [FROM TO] (steps)");
+                    x->from = at_step(sc, d);
+                    x->to = at_step(sc, d2);
+                }
             } else if (!strcmp(k, "note")) {
                 NEED(4);
                 x->note = note_from_name(argv[3]);

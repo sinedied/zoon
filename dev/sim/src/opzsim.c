@@ -290,8 +290,13 @@ int main(int argc, char **argv)
             snprintf(what, sizeof what, "effect output identical to its input");
             break;
         case EXP_PEAK_BELOW:
-            ok = peak < x->value;
-            snprintf(what, sizeof what, "peak %.1f dBFS below %.1f", peak, x->value);
+            v = x->from == 0 && to == frames ? peak : peak_dbfs(buf, from, to);
+            ok = v < x->value;
+            if (x->from == 0 && to == frames)
+                snprintf(what, sizeof what, "peak %.1f dBFS below %.1f", v, x->value);
+            else
+                snprintf(what, sizeof what, "peak %.1f dBFS below %.1f in frames %lld-%lld", v, x->value,
+                         (long long)from, (long long)to);
             break;
         case EXP_VOICE_PEAK_BELOW:
             ok = !s_engine.is_fx && check_add && vpeak < x->value;

@@ -118,7 +118,7 @@ One directive per line. `#` starts a comment (so write sharps as flats: `Eb4`, n
 | `expect ducker FROM TO MIN MAX` | every block between two steps left the tape ducker between MIN and MAX (fractions, −1…1: it acts on the next block) |
 | `allow NAME…` | skip contract checks the engine breaks on purpose: `p1 p2 level pan pitch velocity filter host env` |
 | `expect unchanged` | the effect's output identical to its input |
-| `expect peak_below DBFS` | the whole render |
+| `expect peak_below DBFS [FROM TO]` | the whole render, or between two steps |
 | `expect voice_peak_below DBFS` | the loudest single voice (instruments) |
 
 ## Golden renders
