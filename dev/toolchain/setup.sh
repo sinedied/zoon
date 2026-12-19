@@ -150,7 +150,7 @@ fi
 
 # --- simulator (gdb's sim/bfin only) -----------------------------------------------------------------------------
 if [ -x "$PREFIX/bin/bfin-elf-run" ] && "$PREFIX/bin/bfin-elf-run" --version 2>/dev/null | grep -q "$GDB_VERSION" \
-    && [ -f "$STAMPS/sim-patched-ok" ]; then
+    && [ -f "$STAMPS/sim-patched-v2-ok" ]; then
     echo "bfin-elf-run (GDB $GDB_VERSION sim): installed"
 else
     fetch "gdb/gdb-$GDB_VERSION.tar.xz" "$GDB_SHA256"
@@ -167,6 +167,21 @@ else
         log "patch sim/Makefile.in stamp-modules sed"
         "${SED_I[@]}" 's|\\1/;p}|\\1/;p;}|' "$SRC/gdb-$GDB_VERSION/sim/Makefile.in"
     fi
+    # Fix 3, speed: with tracing off, the decoders still build the trace text (sprintf in dsp32mac and dsp32mult, the
+    # immediates' *_str, the parallel bundles' prefix), a third of a soak's host time. Now built only when tracing.
+    if ! grep -q 'INSN_SPRINTF' "$SIMSRC"; then
+        log "patch sim/bfin/bfin-sim.c trace text"
+        perl -0pi -e '
+            s{^(#define \w+_str\(x\)\t)fmtconst_str (\([^)\n]*\))$}{$1(TRACE_ANY_P (cpu) ? fmtconst_str $2 : "")}mg;
+            s{\n(static void\ndecode_dsp32mac_0 \()}{\n/* The dsp32mac and dsp32mult trace text, built only when tracing prints it. */\n#define INSN_SPRINTF(...) (TRACE_ANY_P (cpu) ? sprintf (__VA_ARGS__) : 0)\n\n$1};
+            s{buf \+= sprintf \(buf,}{buf += INSN_SPRINTF (buf,}g;
+            s{(\n {6})(trace_prefix \(sd, cpu, NULL_CIA, pc, TRACE_LINENUM_P \(cpu\),\n\t+NULL, 0, "\|\| )}{$1if (TRACE_ANY_P (cpu))$1  $2};
+        ' "$SIMSRC"
+        [ "$(grep -c 'TRACE_ANY_P (cpu) ? fmtconst_str' "$SIMSRC")" = 14 ] \
+            && [ "$(grep -c 'buf += INSN_SPRINTF (buf,' "$SIMSRC")" = 18 ] && grep -q '^#define INSN_SPRINTF' "$SIMSRC" \
+            && perl -0ne 'exit !/if \(TRACE_ANY_P \(cpu\)\)\n {8}trace_prefix/' "$SIMSRC" \
+            || die "trace text patch did not apply"
+    fi
     rm -rf "$BUILD/sim" && mkdir -p "$BUILD/sim" && cd "$BUILD/sim"
     log "gdb $GDB_VERSION sim: configure"
     "$SRC/gdb-$GDB_VERSION/configure" --target=bfin-elf --prefix="$PREFIX" --disable-nls --disable-werror \
@@ -177,7 +192,7 @@ else
     make -j"$JOBS" all-sim MAKEINFO=true >build.log 2>&1 || { tail -40 build.log; die "sim build failed ($BUILD/sim/build.log)"; }
     grep -q 'extern MODULE_INIT_FN sim_install_' sim/bfin/modules.c 2>/dev/null || die "sim/bfin/modules.c lists no modules (fix 2 failed)"
     make install-sim MAKEINFO=true >install.log 2>&1 || { tail -20 install.log; die "sim install failed"; }
-    touch "$STAMPS/sim-patched-ok"
+    touch "$STAMPS/sim-patched-v2-ok"
 fi
 
 # --- smoke test --------------------------------------------------------------------------------------------------
