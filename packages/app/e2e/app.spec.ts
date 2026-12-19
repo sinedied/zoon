@@ -104,7 +104,7 @@ test("about: one-off donations, no GitHub sponsorships yet, a faq, the build", a
   // the build: its short commit (a -dev suffix unless built in GitHub Actions), linked to it
   const build = page.locator("oz-about-view .build a");
   await expect(build).toHaveText(/^[0-9a-f]{7}(-dev)?$/);
-  await expect(build).toHaveAttribute("href", /^https:\/\/github\.com\/sinedied\/zoon-private\/commit\/[0-9a-f]{40}$/);
+  await expect(build).toHaveAttribute("href", /^https:\/\/github\.com\/sinedied\/zoon\/commit\/[0-9a-f]{40}$/);
 });
 
 test("engines: the guide lists released engines only", async ({ page }) => {

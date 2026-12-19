@@ -1,5 +1,5 @@
-/** The repository the app is built from. Becomes https://github.com/sinedied/zoon at the public release. */
-export const REPO_URL = "https://github.com/sinedied/zoon-private";
+/** The repository the app is built from. */
+export const REPO_URL = "https://github.com/sinedied/zoon";
 
 /** The build's name: its short commit, `-dev` unless built in GitHub Actions, or just `dev` without git. */
 export const APP_BUILD = __APP_COMMIT__ ? `${__APP_COMMIT__.slice(0, 7)}${__APP_DEV__ ? "-dev" : ""}` : "dev";
