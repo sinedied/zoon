@@ -63,6 +63,10 @@ The engines of [zoon-community](https://github.com/sinedied/zoon-community), all
 | 10 KB | 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43 | 16 |
 | 50 KB | none | 0 |
 
+## Sample plugs
+
+Plug ids 62950–62999 (`SAMPLE_PLUG_IDS`) are never an engine's own: each is a plug zoon adds on an installed engine's file to give it a sample the user picked (`Opz.installEngineSamples`), its pack in `samplepacks/<file>.aif`. No memory slot: the plug runs its engine's. `opz new` skips them and the checks refuse them as an engine's id. 62999 is the test probe's ([`sample_probe`](../engines/test/sample_probe/README.md)).
+
 ## Allocations
 
 One row per reserved zoon engine identity, added by `opz new` in the same change that adds the engine. Removing source that was never installed can release its repository allocation: move that source to `dev/engines/inactive/` and remove its row. Removing an engine that was ever installed on a unit does not free that unit's slot: mark the row `retired` instead. Status (`opz new` writes `scaffolded`, `opz release` `released`): `scaffolded` (active, not released yet: `in development` or `experimental` in the status table of [engines/README.md](../../engines/README.md#status)), `released` (in the catalog, and an installed engine keeps the plug id `opz new` gave it), `test` (a test engine in [dev/engines/test](../engines/test/README.md): the shared probe identity, never released), `retired`.
