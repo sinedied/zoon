@@ -12,7 +12,7 @@ const FIRMWARE_NOTES_URL = "https://github.com/ioma8/opz-firmware-notes";
 const OP_FREE_URL = "https://github.com/mutlisensor/op-free";
 const TE_URL = "https://teenage.engineering";
 const ISSUES_URL = "https://github.com/sinedied/zoon/issues/new";
-const SDK_URL = "https://github.com/sinedied/zoon/";
+const SDK_URL = "https://github.com/sinedied/zoon#make-your-own-engines";
 
 /** The about page: who made zoon and how to support it, thanks, the custom engines warning, a short faq and the build. */
 export class OzAboutView extends LitElement {
@@ -173,8 +173,7 @@ export class OzAboutView extends LitElement {
           <div>
             <dt>Can you add {my engine idea}?</dt>
             <dd>
-              No. But you can build it with the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a> and share
-              it in <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>.
+              No. But you can build it with the <a href=${SDK_URL} target="_blank" rel="noreferrer">SDK</a>.
             </dd>
           </div>
           <div>
