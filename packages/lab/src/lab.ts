@@ -5,7 +5,7 @@
  */
 
 import { dbGain, LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "@zoon/app/audio/loop.ts";
-import { decodeAiff, isAiff, type TableDef, type TweakDef } from "@zoon/core";
+import { decodeAiff, isAiff, SYNTH_MAX_FRAMES, type TableDef, type TweakDef } from "@zoon/core";
 import { clampOctave, keyNote } from "@zoon/core/play/keys.ts";
 import {
   clampByte,
@@ -64,6 +64,7 @@ import {
   tweakTable,
 } from "./model/tweaks.ts";
 import { connectMidi } from "./services/midi.ts";
+import { forgetSample, loadSample, saveSample } from "./services/samples.ts";
 import { onServerEvents, server } from "./services/server.ts";
 import {
   loadSaved,
@@ -100,6 +101,10 @@ export class Lab {
   #dropped: { left: Float32Array; right: Float32Array } | null = null;
   /** The latest folder loop asked for: an older fetch that answers late is dropped. */
   #loopRequest = 0;
+  /** The engine's sample (engines that call getSample), 16-bit mono at 44.1 kHz: set before the module's setup. */
+  #sample: Int16Array | null = null;
+  /** The latest sample asked for (an engine picked, a file dropped): an older one that decodes late is dropped. */
+  #sampleRequest = 0;
   /** When the page last loaded the module again after a lab error (ms). */
   #recoveries: number[] = [];
   #keyNotes = new Map<number, number>();
@@ -325,8 +330,60 @@ export class Lab {
       abiLog: "",
       notice: "",
     });
+    this.#sample = null;
+    store.set({ sample: null });
+    void this.#restoreSample(id);
     void this.#syncLoop();
     await this.rebuild();
+  }
+
+  /* ---- the engine's sample --------------------------------------------------------------------------------- */
+
+  /** The sample kept for the engine in this browser, played from the next load. */
+  async #restoreSample(id: string): Promise<void> {
+    const request = ++this.#sampleRequest;
+    const kept = this.engine?.samples ? await loadSample(id) : null;
+    if (!kept || request !== this.#sampleRequest || store.value.engineId !== id) return;
+    this.#useSample(kept.name, kept.data, kept.cut);
+  }
+
+  /** A WAV or AIFF file as the engine's sample: mono, 44.1 kHz, its first 6 s (as the OP-Z keeps a synth sample). */
+  async setSampleFile(file: File): Promise<void> {
+    const request = ++this.#sampleRequest;
+    const id = store.value.engineId;
+    try {
+      const { buffer, cut } = await this.#decodeSound(await file.arrayBuffer(), SYNTH_MAX_FRAMES / 44100);
+      if (request !== this.#sampleRequest || store.value.engineId !== id) return;
+      const frames = Math.min(buffer.length, SYNTH_MAX_FRAMES);
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+      const data = new Int16Array(frames);
+      for (let i = 0; i < frames; i++) {
+        let sum = 0;
+        for (const ch of channels) sum += ch[i]!;
+        data[i] = Math.max(-32768, Math.min(32767, Math.round((sum / channels.length) * 32767)));
+      }
+      this.#useSample(file.name, data, cut);
+      if (id) void saveSample(id, { name: file.name, data, cut });
+      if (cut) this.toast(`the first 6 s of ${file.name}: an OP-Z sample holds 6 s`);
+    } catch (e) {
+      if (request === this.#sampleRequest)
+        this.toast(`${file.name}: ${(e as Error).message || "not a sound file the browser reads"}`);
+    }
+  }
+
+  /** No sample: the engine gets no pack (init's arg2 0), as on a plug without one. */
+  clearSample(): void {
+    this.#sampleRequest++;
+    const id = store.value.engineId;
+    if (id) void forgetSample(id);
+    this.#useSample(null, null, false);
+  }
+
+  /** The module set up again with the sample: a voice reads its pack at its first note only. */
+  #useSample(name: string | null, data: Int16Array | null, cut: boolean): void {
+    this.#sample = data;
+    store.set({ sample: name && data ? { name, seconds: data.length / 44100, cut } : null });
+    this.#load();
   }
 
   /** Ask the server for the module (it builds when the sources changed). */
@@ -446,6 +503,7 @@ export class Lab {
         fxEngines: [flagsOf(linked.fx1), flagsOf(linked.fx2)] as [number | null, number | null],
       },
       tapeSteps: this.#tapeNotes(),
+      sample: this.#sample ?? undefined,
     };
     if (this.#postModule) {
       try {
@@ -877,13 +935,27 @@ export class Lab {
     store.set((s) => ({ loop: { ...s.loop, file: name } }));
   }
 
-  /** A WAV or AIFF file's bytes: at most the first 60 s, resampled to 44.1 kHz (only the part kept is resampled). */
+  /** A WAV or AIFF file's bytes: at most the first 60 s, resampled to 44.1 kHz. */
   async #decodeLoop(data: ArrayBuffer): Promise<{ left: Float32Array; right: Float32Array }> {
+    const { buffer } = await this.#decodeSound(data, 60);
+    const frames = Math.min(buffer.length, 60 * 44100);
+    const left = buffer.getChannelData(0).slice(0, frames);
+    const right = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice(0, frames);
+    return { left, right };
+  }
+
+  /**
+   * A WAV or AIFF file's bytes at 44.1 kHz: at most its first `seconds` (only the part kept is resampled), and
+   * whether the file was longer.
+   */
+  async #decodeSound(data: ArrayBuffer, seconds: number): Promise<{ buffer: AudioBuffer; cut: boolean }> {
     const bytes = new Uint8Array(data);
     let buffer: AudioBuffer;
+    let cut: boolean;
     if (isAiff(bytes)) {
       const d = decodeAiff(bytes);
-      const keep = Math.min(d.channels[0]!.length, Math.ceil(60 * d.sampleRate));
+      cut = d.channels[0]!.length > Math.round(seconds * d.sampleRate);
+      const keep = Math.min(d.channels[0]!.length, Math.ceil(seconds * d.sampleRate));
       buffer = new AudioBuffer({
         length: Math.max(1, keep),
         sampleRate: d.sampleRate,
@@ -894,9 +966,10 @@ export class Lab {
       });
     } else {
       buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes.slice().buffer);
+      cut = buffer.length > Math.round(seconds * buffer.sampleRate);
     }
     if (buffer.sampleRate !== 44100) {
-      const keep = Math.min(buffer.length, Math.ceil(60 * buffer.sampleRate));
+      const keep = Math.min(buffer.length, Math.ceil(seconds * buffer.sampleRate));
       const off = new OfflineAudioContext(
         buffer.numberOfChannels,
         Math.max(1, Math.ceil((keep * 44100) / buffer.sampleRate)),
@@ -908,10 +981,7 @@ export class Lab {
       node.start();
       buffer = await off.startRendering();
     }
-    const frames = Math.min(buffer.length, 60 * 44100);
-    const left = buffer.getChannelData(0).slice(0, frames);
-    const right = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice(0, frames);
-    return { left, right };
+    return { buffer, cut };
   }
 
   /** The groove again instead of the file. */

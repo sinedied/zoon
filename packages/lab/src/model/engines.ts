@@ -16,6 +16,8 @@ export interface EngineInfo {
   description?: string;
   /** Its row in the status table of engines/README.md (in development, experimental, released); none without one. */
   status?: EngineStatus;
+  /** Its C calls getSample: it plays a sample pack, so the page offers a sample to drop. */
+  samples?: boolean;
 }
 
 export interface BuildResult {

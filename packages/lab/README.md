@@ -17,6 +17,7 @@ The engine's C and zoon's model of the OP-Z host (`dev/sim`) are linked into one
 - **Nav bar:** the engine picker (`engines/` by kind), the status dot (build, ABI and engine-contract findings: click it for the details), MIDI inputs, **panic** (Esc).
 - **Engine:** name, status from the [engines table](../../engines/README.md#status), summary, version.
 - **Tweaks** and **tables** (for engines with `"tweaks"` or `"tables"` in `plug.json`): live knobs, snapshots kept in the browser, **save as defaults** writes them into `plug.json`. Then run `opz sim`, `golden` and `cycles` again: the device sound changed.
+- **Sample** (for engines whose C calls `getSample`): a WAV or AIFF file chosen or dropped on the line, the sample pack the engine gets, as the OP-Z holds a synth sample (mono, 44.1 kHz, its first 6 s). Kept for the engine in the browser. **clear**: no pack, as on a plug without one.
 - **The OP-Z:** P1, P2, filter and resonance encoders, the keys and octave.
 - **envelope, lfo, mix:** the track's other knobs, as the OP-Z's pages. On the arp track the lfo row is the arpeggiator.
 - **Presets:** load one. **Write mode** saves the sound over a preset or as a new one, straight into `presets.json`.
@@ -47,7 +48,7 @@ Knobs: drag, wheel or arrow keys (Shift: fine), double click resets. The track, 
 | [src/components/](src/components/) | The page's sections (`lab-*`) |
 | [src/model/](src/model/) | Pure, unit-tested logic: MIDI routing, tweaks, tables, loops, the scope, the status dot, the contract's messages |
 | [src/audio/](src/audio/) | The AudioWorklet and its host, AIFF decoding, meter levels |
-| [src/services/](src/services/) | The dev server's API, Web MIDI |
+| [src/services/](src/services/) | The dev server's API, Web MIDI, each engine's sample (IndexedDB) |
 | [../core/src/play/](../core/src/play/) | Shared with the app's player: parameters, keys, knobs, the OP-Z's geometry, presets, the tape grid |
 | [../app/src/audio/](../app/src/audio/), [../app/src/components/](../app/src/components/) | Shared with the app's player: the module's API (`websim.ts`), the loop, worklet errors, `oz-opz` (the drawn OP-Z), `knob-gesture` |
 | [loops/](loops/) | Your own loops for an effect's source |

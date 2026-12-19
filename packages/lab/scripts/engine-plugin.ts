@@ -96,6 +96,9 @@ function readEngine(id: string, dir: string, statuses: ReadonlyMap<string, Engin
     const presets = existsSync(presetsPath) ? (JSON.parse(readFileSync(presetsPath, "utf8")) as Preset[]) : [];
     const readme = join(dir, "README.md");
     const status = statuses.get(manifest.name);
+    const samples = readdirSync(dir).some(
+      (f) => f.endsWith(".c") && /\bgetSample\b/.test(readFileSync(join(dir, f), "utf8")),
+    );
     return {
       id,
       dir: relative(ROOT, dir),
@@ -105,6 +108,7 @@ function readEngine(id: string, dir: string, statuses: ReadonlyMap<string, Engin
       presets: Array.isArray(presets) ? presets : [],
       description: existsSync(readme) ? readmeDescription(readFileSync(readme, "utf8")) : undefined,
       ...(status ? { status } : {}),
+      ...(samples ? { samples } : {}),
     };
   } catch {
     return null;

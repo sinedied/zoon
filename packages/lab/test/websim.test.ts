@@ -146,6 +146,71 @@ describe.skipIf(!hasWasm)("the WebAssembly build", () => {
     expect(peak(got.subarray(2 * 3.5 * 44100, 2 * 4 * 44100))).toBeGreaterThan(0x00100000);
   }, 120_000);
 
+  it("plays the page's sample as opzsim plays `sample file`", () => {
+    const e = loadEngine(join(paths().testEngines, "sample_probe"));
+    const sample = Int16Array.from({ length: 13230 }, (_, i) =>
+      Math.round(20000 * (1 - i / 13230) * Math.sin((2 * Math.PI * 330 * i) / 44100)),
+    );
+    const wav = Buffer.alloc(44 + 2 * sample.length);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(36 + 2 * sample.length, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(44100, 24);
+    wav.writeUInt32LE(88200, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(2 * sample.length, 40);
+    Buffer.from(sample.buffer).copy(wav, 44);
+    writeFileSync(join(work, "voice.wav"), wav);
+    const preset = PRESET.map((v, i) => (i === 0 ? 0 : v));
+    const scn = join(work, "sample.scn");
+    writeFileSync(
+      scn,
+      `tempo 120\nsteps 8\ntail 1\nallow p1 p2\nsample file voice.wav\ntrack lead\npreset ${preset.join(" ")}\nnote 0 C4 1 127\nnote 2 G4 1 100\n`,
+    );
+    const sim = runScenario(e, buildEngineForSim(e), scn, { out: join(work, "sample.wav") });
+    expect(sim.exit, sim.log).toBe(0);
+    const want = wavData(sim.wav);
+
+    const wasm = buildWasm(e, join(work, "sample.wasm"));
+    expect(wasm.ok, wasm.log).toBe(true);
+    const bytes = readFileSync(wasm.wasm);
+    const ws = instantiate(bytes, { track: TRACK.lead, params: preset, sample });
+    expect(ws.ws_sample_frames!()).toBe(sample.length);
+    const events: Ev[] = [
+      [at(0), (w) => w.ws_note(60, 127)],
+      [at(1), (w) => w.ws_note(60, 0)],
+      [at(2), (w) => w.ws_note(67, 100)],
+      [at(3), (w) => w.ws_note(67, 0)],
+    ];
+    const blocks = Math.floor(want.length / (2 * BLOCK_FRAMES));
+    const got = new Int32Array(blocks * 2 * BLOCK_FRAMES);
+    for (let b = 0; b < blocks; b++) {
+      for (const [block, f] of events) if (block === b) f(ws);
+      got.set(renderBlock(ws), b * 2 * BLOCK_FRAMES);
+    }
+    expect(ws.ws_errors(), readCString(ws, ws.ws_log())).toBe(0);
+    let first = -1;
+    for (let i = 0; i < got.length && first < 0; i++) if (got[i] !== want[i]) first = i;
+    expect(first, `first difference at value ${first}`).toBe(-1);
+    expect(peak(got.subarray(0, 2 * 4410))).toBeGreaterThan(0x01000000);
+
+    // no sample: the probe's fixed 125 Hz no-pack tone, ~40 crossings in a third of a second
+    const bare = instantiate(bytes, { track: TRACK.lead, params: preset });
+    expect(bare.ws_sample_frames!()).toBe(0);
+    bare.ws_note(60, 127);
+    const left: number[] = [];
+    for (let b = 0; b < 230; b++) left.push(...renderBlock(bare).filter((_, i) => i % 2 === 0));
+    let rises = 0;
+    for (let i = 1; i < left.length; i++) if (left[i - 1]! < 0 && left[i]! >= 0) rises++;
+    expect(rises).toBeGreaterThanOrEqual(38);
+    expect(rises).toBeLessThanOrEqual(43);
+  }, 120_000);
+
   it("panics to silence: no voice, no delay or fdn reverb tail", () => {
     const e = loadEngine(join(paths().templates, "synth"));
     const wasm = buildWasm(e, join(work, "panic.wasm"));

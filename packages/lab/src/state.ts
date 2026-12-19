@@ -85,6 +85,8 @@ export interface LabState {
   loop: { playing: boolean; file: string | null; dropped: string | null; playsDropped: boolean };
   /** The loop files of packages/lab/loops/, in the picker's order. */
   loops: string[];
+  /** The sample the engine plays (engines that call getSample): its file, length and whether it was cut at 6 s. */
+  sample: { name: string; seconds: number; cut: boolean } | null;
   output: OutputSettings;
   build: BuildResult | null;
   building: boolean;
@@ -124,14 +126,23 @@ export interface LabState {
   toast: { text: string; at: number } | null;
 }
 
-export const SECTIONS = ["tweaks", "tables", "presets", "fx", "synth", "global", "output"] as const;
+export const SECTIONS = ["tweaks", "tables", "sample", "presets", "fx", "synth", "global", "output"] as const;
 export type Sections = Record<(typeof SECTIONS)[number], boolean>;
 
 export const TEMPO_MIN = 40;
 export const TEMPO_MAX = 240;
 
 export function defaultSections(): Sections {
-  return { tweaks: true, tables: true, presets: false, fx: false, synth: true, global: false, output: true };
+  return {
+    tweaks: true,
+    tables: true,
+    sample: true,
+    presets: false,
+    fx: false,
+    synth: true,
+    global: false,
+    output: true,
+  };
 }
 
 export function defaultOutput(): OutputSettings {
@@ -167,6 +178,7 @@ export function initialState(): LabState {
     bend: 0,
     source: { kind: "engine", engineId: null, loopGain: 0, loop: null },
     loop: { playing: false, file: null, dropped: null, playsDropped: false },
+    sample: null,
     loops: [],
     output: defaultOutput(),
     build: null,

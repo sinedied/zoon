@@ -294,13 +294,23 @@ describe("state", () => {
     expect(parseSaved(null).sections).toEqual({
       tweaks: true,
       tables: true,
+      sample: true,
       presets: false,
       fx: false,
       synth: true,
       global: false,
       output: true,
     });
-    const open = { tweaks: false, tables: false, presets: true, fx: true, synth: false, global: true, output: false };
+    const open = {
+      tweaks: false,
+      tables: false,
+      sample: false,
+      presets: true,
+      fx: true,
+      synth: false,
+      global: true,
+      output: false,
+    };
     save({ ...initialState(), sections: open }, storage);
     expect(loadSaved(storage).sections).toEqual(open);
     const bad = parseSaved(JSON.stringify({ sections: { presets: "yes", global: true } }));
