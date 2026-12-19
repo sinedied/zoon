@@ -2,7 +2,7 @@
   "name": "zoon",
   "private": true,
   "version": "0.0.0",
-  "description": "Backup, restore and curated sounds for the teenage engineering OP-Z",
+  "description": "New synths, drums and effects for the teenage engineering OP-Z, with backups and a sample editor",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "author": "sinedied",
