@@ -172,7 +172,7 @@ All [code] unless noted.
 | DDR 64 MB | `0x80000000`–`0x83FFFFFF` |
 | OS code + data / heap | `0x80000000`–`0x8014206B` / `0x8014206C`–`0x80BFFFFB` |
 | OS data (`plugs.json` buffer `0x81019260`, FX pools from `0x8112B21C`, 4.27 MB) | `0x81000000`–`0x815CAE9F` |
-| Engine slots 0–89 / 90–255 | `0x81B00000`–`0x81C08FFF` / `0x81C09000`–`0x81CD87FF` |
+| Engine slots 0–90 / 91–255 (proven / not) | `0x81B00000`–`0x81C0A3FF` / `0x81C0A400`–`0x81CD87FF` |
 | Sample cache (14 × 1,058,400 B) | `0x82700000`–`0x8352193F` |
 | Content-mode RAM disk (content mode only) | `0x81B00000`–`0x83BFFFFF` |
 | Core MMRs / system MMRs | `0x1FC0xxxx` / `0x20000000`+ (WDOG0 `0x20046000`, SPORT0 `0x2004d000`) |
