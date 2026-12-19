@@ -344,8 +344,9 @@ export class OzApp extends LitElement {
           <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>.
         </p>
         <p>
-          Each one passed zoon's automated checks (crash check, CPU budget, its own memory slot) and a review, and its
-          author played it on an OP-Z. zoon's author hasn't tested them all: use them at your own risk.
+          Each one passed zoon's automated checks (crash check, CPU budget, its own memory slot, its binary built from
+          its source) and a review, and its author played it on an OP-Z. They are built and tested by their authors
+          themselves: use them at your own risk.
         </p>
       </div>
       <button slot="actions" class="btn quiet" @click=${() => app.dismissCommunityNotice()}>cancel</button>
