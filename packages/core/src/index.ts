@@ -6,6 +6,7 @@ export * from "./crc32.ts";
 export * from "./device.ts";
 export * from "./disk.ts";
 export * from "./engine/index.ts";
+export * from "./enginesamples.ts";
 export * from "./errors.ts";
 export * from "./fake/index.ts";
 export * from "./formats/patch.ts";

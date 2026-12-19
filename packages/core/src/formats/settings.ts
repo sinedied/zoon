@@ -7,6 +7,7 @@
 import { fromUtf8 } from "../bytes.ts";
 import {
   type EngineManifest,
+  isSamplePlugId,
   PLUG_IDS,
   TE_ENGINE_NAMES,
   TE_SLOTS,
@@ -168,6 +169,11 @@ export function isZoonPlugId(id: number): boolean {
   return id >= PLUG_IDS.first && id <= PLUG_IDS.last;
 }
 
+/** A sample plug zoon added (`Opz.installEngineSamples`): a sample-plug id naming a pack, not a user sample. */
+export function isZoonSamplePlug(plug: DevicePlug | null | undefined): boolean {
+  return plug != null && isSamplePlugId(plug.id) && plug.samples !== "" && !isUserSample(plug);
+}
+
 export function plugOrigin(id: number | null, plug: DevicePlug | null | undefined): CellOrigin {
   if (id === null) return "empty";
   if (isUserSample(plug)) return "user-sample";
@@ -177,12 +183,13 @@ export function plugOrigin(id: number | null, plug: DevicePlug | null | undefine
 }
 
 /**
- * What to call a plug: the catalog's name for ours, else TE's name for its pack or engine, else its sample file or the
- * engine file's name.
+ * What to call a plug: the catalog's name for ours, a sample plug's engine and pack ("vador hello-1a2b3c"), else TE's
+ * name for its pack or engine, else its sample file or the engine file's name.
  */
 export function plugName(id: number, plug: DevicePlug | null | undefined, catalog?: CatalogLookup): string {
   const manifest = catalog?.(id);
   if (manifest) return manifest.plug.name || manifest.name;
+  if (plug && isZoonSamplePlug(plug)) return `${fileStem(plug.engine)} ${fileStem(plug.samples)}`;
   if (plug?.samples) return tePack(plug.samples)?.name ?? fileStem(plug.samples);
   if (plug) {
     const te = teSound(plug.engine);
@@ -398,7 +405,9 @@ export function slotMapProblems(
         continue;
       }
       if (plug.samples && !isUserSample(plug)) {
-        const unknown = options.knownPacks ? !options.knownPacks.has(plug.samples) : isZoonPlugId(plug.id);
+        const unknown = options.knownPacks
+          ? !options.knownPacks.has(plug.samples)
+          : isZoonPlugId(plug.id) && !isZoonSamplePlug(plug);
         if (unknown) {
           problems.push(`${where}: plug ${p.id} names a sample pack that is not on the OP-Z (${plug.samples}).`);
         }

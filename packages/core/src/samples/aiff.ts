@@ -16,6 +16,8 @@ export interface DecodedAudio {
 }
 
 export interface AiffFile extends DecodedAudio {
+  /** Bits per sample as stored (the OP-Z plays 16 only). */
+  bits: number;
   /** The JSON of the first `APPL` chunk when it is signed `op-1` (an OP-1 or OP-Z pack), else null. */
   op1: string | null;
 }
@@ -101,7 +103,7 @@ export function decodeAiff(bytes: Uint8Array): AiffFile {
       out[c]![f] = x;
     }
   }
-  return { sampleRate: rate, channels: out, op1 };
+  return { sampleRate: rate, bits, channels: out, op1 };
 }
 
 /** Float samples (-1..1) to 16-bit, rounded and clamped. */

@@ -5,11 +5,19 @@
  * `plugs[]` entry is imported without a version check (used to send presets again).
  */
 
-import { ENGINE_NAME_RE, type EngineBundle, MAX_SAFE_SLOT, PLUG_IDS, type Preset } from "../engine/index.ts";
+import {
+  ENGINE_NAME_RE,
+  type EngineBundle,
+  isSamplePlugId,
+  MAX_SAFE_SLOT,
+  PLUG_IDS,
+  type Preset,
+  SAMPLE_PLUG_IDS,
+} from "../engine/index.ts";
 import { NOTHING_CHANGED, OpzRefusedError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import type { DevicePlug, PlugsFile } from "./settings.ts";
-import { isZoonPlugId, slotClash, TE_ENGINES } from "./settings.ts";
+import { isZoonPlugId, isZoonSamplePlug, slotClash, TE_ENGINES } from "./settings.ts";
 
 export const PATCH = "settings/patch.json";
 /** Memory slots zoon may use: 1–255 (0 catches definitions without a slot). */
@@ -78,6 +86,8 @@ export function bundleProblems(bundle: EngineBundle): string[] {
   const plug = m.plug;
   if (!plug || !isInt(plug.id) || !isZoonPlugId(plug.id)) {
     out.push(`${label}: plug id ${plug?.id} is outside zoon's range (${PLUG_IDS.first}–${PLUG_IDS.last})`);
+  } else if (isSamplePlugId(plug.id)) {
+    out.push(`${label}: plug id ${plug.id} is a sample plug's (${SAMPLE_PLUG_IDS.first}–${SAMPLE_PLUG_IDS.last})`);
   }
   if (!plug || !isInt(plug.version) || plug.version < 1 || plug.version >= 128) {
     out.push(`${label}: plug version must be 1..127 (the OP-Z keeps one byte)`);
@@ -101,7 +111,7 @@ export function bundleProblems(bundle: EngineBundle): string[] {
 /**
  * Why `bundle` must not be installed on a device holding `plugs` (empty: fine): its memory slot used by another
  * engine, its plug id taken by another engine, or its engine file already used by another plug (another project's
- * engine of the same name).
+ * engine of the same name) than its own and its sample plugs.
  */
 export function deviceInstallProblems(bundle: EngineBundle, plugs: PlugsFile): string[] {
   const m = bundle.manifest;
@@ -111,7 +121,7 @@ export function deviceInstallProblems(bundle: EngineBundle, plugs: PlugsFile): s
   if (clash) out.push(`${m.name} needs memory slot ${m.memoryslot}, which ${clash.path} uses on your OP-Z`);
   const plug = plugs.plugs.find((p) => p.id === m.plug.id);
   if (plug && plug.engine !== path) out.push(`${m.name}'s plug id ${m.plug.id} belongs to ${plug.engine} on your OP-Z`);
-  const other = plugs.plugs.find((p) => p.engine === path && p.id !== m.plug.id);
+  const other = plugs.plugs.find((p) => p.engine === path && p.id !== m.plug.id && !isZoonSamplePlug(p));
   if (other) out.push(`${path} on your OP-Z belongs to another plug (${other.id})`);
   return out;
 }

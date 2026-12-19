@@ -23,6 +23,17 @@ export function isCommunityPlugId(id: number): boolean {
   return id >= COMMUNITY_PLUG_IDS.first && id <= COMMUNITY_PLUG_IDS.last;
 }
 
+/**
+ * The sample plugs' ids, inside zoon's range: a zoon engine played with a sample the user picked, one plug per sample
+ * (`Opz.installEngineSamples`). Never an engine's own id. 62999 is the test probe's.
+ */
+export const SAMPLE_PLUG_IDS = { first: 62950, last: 62999, probe: 62999 } as const;
+
+/** Whether a plug id is a sample plug's (SAMPLE_PLUG_IDS). */
+export function isSamplePlugId(id: number): boolean {
+  return id >= SAMPLE_PLUG_IDS.first && id <= SAMPLE_PLUG_IDS.last;
+}
+
 /** A GitHub handle, what plug.json's `author` holds. */
 export const AUTHOR_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 

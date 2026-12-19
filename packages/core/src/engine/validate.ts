@@ -9,10 +9,12 @@ import {
   ENGINE_CFLAGS,
   type EngineKind,
   type EngineManifest,
+  isSamplePlugId,
   MAX_TWEAKS,
   PLUG_IDS,
   type Preset,
   RESERVED_TABLE_NAMES,
+  SAMPLE_PLUG_IDS,
   TABLE_LIMITS,
   TRACKMASK,
   TWEAK_NAME_RE,
@@ -142,6 +144,8 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   if (!Number.isInteger(plug.id)) errors.push("plug.id: must be an integer");
   else if (!isInt(plug.id, PLUG_IDS.first, PLUG_IDS.last)) {
     errors.push(`plug.id: ${plug.id} is outside zoon's range ${PLUG_IDS.first}–${PLUG_IDS.last}`);
+  } else if (isSamplePlugId(plug.id as number)) {
+    errors.push(`plug.id: ${plug.id} is a sample plug's (${SAMPLE_PLUG_IDS.first}–${SAMPLE_PLUG_IDS.last})`);
   }
   if (!isInt(plug.version, 1, 127)) errors.push("plug.version: an integer 1–127 (one byte on the device)");
   if (typeof plug.name !== "string" || !plug.name) errors.push("plug.name: missing");

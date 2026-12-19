@@ -7,7 +7,8 @@
 
 import { bytesEqual } from "./bytes.ts";
 import { crc32 } from "./crc32.ts";
-import type { EngineBundle } from "./engine/index.ts";
+import { type EngineBundle, isSamplePlugId } from "./engine/index.ts";
+import { buildEngineSamplesPatch, type EngineSample, engineSamplesProblems } from "./enginesamples.ts";
 import {
   afterWrite,
   NOTHING_CHANGED,
@@ -20,7 +21,9 @@ import {
 import { buildPatch, bundleProblems, deviceInstallProblems, enginePath, PATCH } from "./formats/patch.ts";
 import { OLD_PROJECT_SIZE, PROJECT_SIZE, projectPath, projectProblems } from "./formats/project.ts";
 import {
+  assignments,
   diffSlotMaps,
+  isZoonSamplePlug,
   PLUGS,
   type PlugsFile,
   parsePlugs,
@@ -605,6 +608,139 @@ export class Opz {
         }
         this.log(`packs added and verified: ${todo.map((p) => p.download.name).join(", ")}`);
         return { installed: todo.map((p) => p.download.name), skipped };
+      });
+    });
+  }
+
+  /**
+   * Give a zoon engine samples the user picked: each one a plug of its own (an id in SAMPLE_PLUG_IDS) on the engine's
+   * file, naming its pack (`samplepacks/<file>.aif`). The engine must be installed. A sample whose plug is on the OP-Z
+   * already, on this engine and pack, is skipped. Refused when a plug id or a path is taken by anything else: remove
+   * the old sample first (removeEngineSamples). One sync job: the packs, then `settings/patch.json`. Verified in
+   * plugs.json, and the packs by the skip probe. Slots are not changed: place the plugs with writeSlotMap.
+   */
+  installEngineSamples(
+    bundle: EngineBundle,
+    samples: readonly EngineSample[],
+    options: { onProgress?: ProgressFn } = {},
+  ): Promise<{ installed: number[]; skipped: number[] }> {
+    return this.exclusive(async () => {
+      const refusals = engineSamplesProblems(bundle, samples);
+      if (refusals.length) {
+        throw new OpzRefusedError(`Can't add the samples: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, {
+          details: refusals,
+        });
+      }
+      const m = bundle.manifest;
+      const path = enginePath(m.name);
+      return this.session(async (s) => {
+        const progress = options.onProgress;
+        const current = await this.settings(s, progress);
+        const plugs = current.plugsFile;
+        refusals.push(...deviceInstallProblems(bundle, plugs));
+        const own = plugs.plugs.find((p) => p.id === m.plug.id);
+        if (!plugs.engines.some((e) => e.path === path) || own?.engine !== path) {
+          refusals.push(`${m.name} is not installed on your OP-Z: install it first`);
+        }
+        const todo: EngineSample[] = [];
+        const skipped: number[] = [];
+        for (const sample of samples) {
+          const plug = plugs.plugs.find((p) => p.id === sample.plugId);
+          const user = plugs.plugs.find((p) => p.samples === sample.path && p.id !== sample.plugId);
+          if (user) refusals.push(`${sample.path} is plug ${user.id}'s on your OP-Z`);
+          if (plug === undefined) todo.push(sample);
+          else if (plug.engine === path && plug.samples === sample.path) skipped.push(sample.plugId);
+          else {
+            refusals.push(
+              `plug ${sample.plugId} on your OP-Z plays ${plug.samples || plug.engine}: remove it before adding another sample`,
+            );
+          }
+        }
+        if (refusals.length) {
+          throw new OpzRefusedError(`Can't add the samples: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, {
+            details: refusals,
+          });
+        }
+        if (!todo.length) {
+          this.log(`samples: already on the OP-Z (${skipped.join(", ")})`);
+          return { installed: [], skipped };
+        }
+        const files = todo.map((x) => ({ path: x.path, data: x.data }));
+        this.nonce += 1;
+        const patch = buildEngineSamplesPatch(bundle, todo, {
+          nonce: Math.floor(this.clock.now() * 1000) * 100 + (this.nonce % 100),
+        });
+        for (const x of todo) this.log(`plan: add ${x.path} as plug ${x.plugId} on ${path}`);
+        await this.send(s, [...files, { path: PATCH, data: patch }], [], progress, "samples");
+        const lead = "The samples were sent to your OP-Z, but it could not be checked that it took them.";
+        const after = await this.confirm(() => this.settings(s, progress, "verify", true), lead);
+        const problems: string[] = [];
+        for (const x of todo) {
+          const plug = after.plugsFile.plugs.find((p) => p.id === x.plugId);
+          if (!plug || plug.engine !== path || plug.samples !== x.path) problems.push(`plug ${x.plugId} missing`);
+        }
+        const probe = await this.confirm(() => this.send(s, files, [], progress, "verify"), lead);
+        for (const p of probe.requested) problems.push(`${p} was not on the OP-Z as sent`);
+        if (problems.length) {
+          throw new OpzVerifyError(
+            "Your OP-Z did not take the samples as sent. Try again; if it keeps failing, restart the OP-Z.",
+            { deviceChange: "partial", details: problems },
+          );
+        }
+        this.log(`samples added and verified: ${todo.map((x) => x.plugId).join(", ")}`);
+        return { installed: todo.map((x) => x.plugId), skipped };
+      });
+    });
+  }
+
+  /**
+   * Remove samples installEngineSamples added: their plugs and, with them, their packs (the OP-Z deletes a removed
+   * plug's sample file). Refused for any other plug and for a plug in a slot (take it out of its slots first).
+   * Verified in plugs.json.
+   */
+  removeEngineSamples(plugIds: readonly number[], options: { onProgress?: ProgressFn } = {}): Promise<number[]> {
+    return this.exclusive(async () => {
+      const refusals: string[] = [];
+      const ids = [...new Set(plugIds)];
+      for (const id of ids) if (!isSamplePlugId(id)) refusals.push(`plug ${id} is not a sample plug`);
+      if (refusals.length) {
+        throw new OpzRefusedError(`Can't remove: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, { details: refusals });
+      }
+      return this.session(async (s) => {
+        const progress = options.onProgress;
+        const current = await this.settings(s, progress);
+        const todo: number[] = [];
+        for (const id of ids) {
+          const plug = current.plugsFile.plugs.find((p) => p.id === id);
+          if (plug === undefined) continue;
+          if (!isZoonSamplePlug(plug)) refusals.push(`plug ${id} on your OP-Z is not a sample zoon added`);
+          else if (assignments(current.slotMap, id).length) {
+            const cells = assignments(current.slotMap, id).map((c) => `${trackLabel(c.track)} ${c.slot}`);
+            refusals.push(`plug ${id} is in a slot (${cells.join(", ")}): take it out first`);
+          } else todo.push(id);
+        }
+        if (refusals.length) {
+          throw new OpzRefusedError(`Can't remove: ${refusals.join("; ")}. ${NOTHING_CHANGED}`, { details: refusals });
+        }
+        if (!todo.length) {
+          this.log("samples: none on the OP-Z");
+          return [];
+        }
+        this.log(`plan: remove sample plugs ${todo.join(", ")}`);
+        await this.send(s, [], todo, progress, "remove");
+        const after = await this.confirm(
+          () => this.settings(s, progress, "verify", true),
+          "The removal was sent to your OP-Z, but it could not be checked that it took it.",
+        );
+        const left = todo.filter((id) => after.plugsFile.plugs.some((p) => p.id === id));
+        if (left.length) {
+          throw new OpzVerifyError("Your OP-Z kept some of the samples. Try again; if it keeps failing, restart it.", {
+            deviceChange: todo.length > left.length ? "partial" : "unknown",
+            details: left.map((id) => `plug ${id} still there`),
+          });
+        }
+        this.log(`samples removed and verified: ${todo.join(", ")}`);
+        return todo;
       });
     });
   }
