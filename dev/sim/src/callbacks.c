@@ -391,15 +391,35 @@ void sim_env_free(SimEnv *e)
 
 /* ---- samples, presets, IIR ------------------------------------------------------------------------------------ */
 
-#define SAMPLE_FRAMES 44100
-static int16_t s_sample[SAMPLE_FRAMES];
+static int16_t s_sample[SIM_SAMPLE_MAX_FRAMES];
 static OpzSampleSlice s_slice;
 
-/* `sample builtin`: one second of a decaying 440 Hz sine at -6 dBFS, served for every note of the pack. */
+/* The pack's one sample, served for every note: `sample builtin`, `sample file` or the lab's (ws_sample_data). */
 static const void *get_sample(int pack, uint8_t note)
 {
     if (g_verbose) sim_info("cb", "getSample(0x%08x, %d)", (unsigned)pack, note);
     return g_sample_loaded && (uint32_t)pack == SIM_SAMPLE_PACK_ID ? &s_slice : NULL;
+}
+
+int16_t *sim_sample_store(int frames)
+{
+    s_slice.data = s_sample;
+    s_slice.frames = frames < 0 ? 0 : frames > SIM_SAMPLE_MAX_FRAMES ? SIM_SAMPLE_MAX_FRAMES : frames;
+    s_slice.knobs = 8192;
+    s_slice.rate = OPZ_SLICE_RATE_UNITY;
+    return s_sample;
+}
+
+int sim_sample_frames(void) { return (int)s_slice.frames; }
+
+/* `sample builtin`: one second of a decaying 440 Hz sine at -6 dBFS. */
+void sim_sample_builtin(void)
+{
+    int16_t *x = sim_sample_store(OPZ_SAMPLE_RATE);
+    for (int i = 0; i < OPZ_SAMPLE_RATE; i++) {
+        double v = 0.5 * sim_exp2(-4.0 * i / OPZ_SAMPLE_RATE) * sim_sin(2 * PI * 440.0 * i / OPZ_SAMPLE_RATE);
+        x[i] = (int16_t)(int32_t)(v * 32767.0 + (v >= 0 ? 0.5 : -0.5));
+    }
 }
 
 static int get_preset_data(int a, int b, void *out)
@@ -426,14 +446,6 @@ static void iir_filter(IIRFilter *f, fract16 *buf, uint8_t n)
 void sim_callbacks_init(ModuleCallbackInterface *cb)
 {
     tables_init();
-    for (int i = 0; i < SAMPLE_FRAMES; i++) {
-        double v = 0.5 * sim_exp2(-4.0 * i / SAMPLE_FRAMES) * sim_sin(2 * PI * 440.0 * i / OPZ_SAMPLE_RATE);
-        s_sample[i] = (int16_t)(int32_t)(v * 32767.0 + (v >= 0 ? 0.5 : -0.5));
-    }
-    s_slice.data = s_sample;
-    s_slice.frames = SAMPLE_FRAMES;
-    s_slice.knobs = 8192;
-    s_slice.rate = OPZ_SLICE_RATE_UNITY;
     memset(cb, 0, sizeof *cb);
     cb->sequencerSetValue = seq_set;
     cb->sequencerGetValue = seq_get;

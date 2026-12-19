@@ -232,7 +232,15 @@ int host_setup(Engine *e, Engine *source, const Scenario *sc, int check_add)
     sim_arp_init(&g_arp);
     g_note_log_count = 0;
     g_host.unchanged = 1;
-    g_sample_loaded = sc->sample;
+    g_sample_loaded = 0;
+    if (sc->sample == SIM_SAMPLE_BUILTIN) sim_sample_builtin();
+    if (sc->sample == SIM_SAMPLE_FILE) {
+        int64_t n = sound_read(sc->sample_path, sc->sample_from, sc->sample_to, sim_sample_store(0),
+                               SIM_SAMPLE_MAX_FRAMES);
+        if (n <= 0) return -1;
+        sim_sample_store((int)n);
+    }
+    g_sample_loaded = sc->sample != SIM_SAMPLE_NONE;
     s_in_amp = q31(sc->in_amp);
     s_in_inc = (uint32_t)(sc->in_f0 * 4294967296.0 / OPZ_SAMPLE_RATE + 0.5);
     s_fx_gain = sc->gain;

@@ -7,6 +7,8 @@
  * 128 interleaved Q31 values from the returned pointer. Effects read their input from ws_input() (fill it before
  * ws_block). Errors and warnings (the ABI checks) go to a text log: ws_log, ws_log_clear.
  *
+ * An instrument's sample pack, when it plays one: ws_sample_data before ws_setup.
+ *
  * Call the reactor's _initialize first. Of the WASI imports only clock_time_get matters (host timing stats): the
  * others can be stubs returning ENOSYS (52), as the host prints nothing and reads no file in this build.
  */
@@ -100,6 +102,7 @@ WS_EXPORT("ws_log_clear") void ws_log_clear(void)
 }
 
 static ModuleCallbackInterface s_cb;
+static int s_sample_frames;          /* the page's sample (ws_sample_data), 0 none */
 static Engine s_engine;
 static Scenario s_sc;
 static int64_t s_time;
@@ -134,6 +137,7 @@ WS_EXPORT("ws_setup") int ws_setup(int track, const uint8_t *params)
     s_sc.used[track] = 1;
     s_sc.fx_track = s_engine.is_fx ? track : OPZ_TRACK_FX1;
     s_sc.input = IN_EXTERNAL;
+    s_sc.sample = s_sample_frames ? SIM_SAMPLE_SET : SIM_SAMPLE_NONE;
     if (params) memcpy(s_sc.params[track], params, OPZ_NUM_PARAMS);
     Engine *source = NULL;
     if (s_engine.is_fx && s_src_track >= 0) {
@@ -146,6 +150,18 @@ WS_EXPORT("ws_setup") int ws_setup(int track, const uint8_t *params)
     host_note_log(0);
     return host_setup(&s_engine, source, &s_sc, 1) ? 1 : 0;
 }
+
+/* Before ws_setup: the instrument tracks' sample pack, `frames` of 16-bit mono at 44.1 kHz (at most 6 s, the rest
+ * dropped) the page writes at the returned pointer, served by getSample as `sample file` is; 0 frames: no pack. */
+WS_EXPORT("ws_sample_data") int16_t *ws_sample_data(int frames)
+{
+    int16_t *x = sim_sample_store(frames);
+    s_sample_frames = sim_sample_frames();
+    return s_sample_frames ? x : NULL;
+}
+
+/* The frames of that sample (after the 6 s cap), 0 none. */
+WS_EXPORT("ws_sample_frames") int ws_sample_frames(void) { return s_sample_frames; }
 
 /* 1 for an effect (renderFX), 0 for an instrument; valid after ws_setup. */
 WS_EXPORT("ws_is_fx") int ws_is_fx(void) { return s_engine.is_fx; }

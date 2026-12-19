@@ -46,7 +46,14 @@ typedef struct SimEnv {      /* the host's ADSR record as engines see it (opz_en
     uint8_t pad[2];
 } SimEnv;
 
-#define SIM_SAMPLE_PACK_ID 0x0a5a1e01u /* the pack id of `sample builtin` */
+#define SIM_SAMPLE_PACK_ID 0x0a5a1e01u /* the pack id of `sample builtin` and `sample file` */
+#define SIM_SAMPLE_MAX_FRAMES 264591   /* an OP-Z synth sample's longest: 6 s (SYNTH_MAX_FRAMES in @zoon/core) */
+
+/* Scenario.sample: where the instrument tracks' pack comes from. */
+#define SIM_SAMPLE_NONE    0
+#define SIM_SAMPLE_BUILTIN 1           /* `sample builtin` */
+#define SIM_SAMPLE_FILE    2           /* `sample file PATH [FROM TO]` */
+#define SIM_SAMPLE_SET     3           /* already in the store (the lab's ws_sample_data) */
 
 typedef struct SimSeq {
     double bpm;
@@ -62,6 +69,11 @@ extern int g_sample_loaded;
 extern int g_env_calls;      /* updateParametersADSR/AHD calls, for the contract check */
 
 void sim_callbacks_init(ModuleCallbackInterface *cb);
+/* The pack's sample: the store (SIM_SAMPLE_MAX_FRAMES frames of 16-bit mono at 44.1 kHz) with its length set to
+ * `frames` (clamped), its length, and the builtin sine written into it. */
+int16_t *sim_sample_store(int frames);
+int sim_sample_frames(void);
+void sim_sample_builtin(void);
 void sim_env_note_on(SimEnv *e);
 void sim_env_note_off(SimEnv *e);
 void sim_env_fade(SimEnv *e);
@@ -111,7 +123,9 @@ typedef struct Scenario {
     uint8_t preset[SIM_TRACKS];      /* a `preset` line set the track's bytes */
     uint32_t param_set[SIM_TRACKS];  /* bytes a step-0 `param` line set (a bit per index) */
     int fx_track;                               /* the effect's track when the engine is an effect */
-    int sample;                                 /* `sample builtin` on the instrument tracks */
+    int sample;                                 /* the instrument tracks' pack (SIM_SAMPLE_*) */
+    char sample_path[1024];                     /* `sample file`: the file, resolved from the scenario's folder */
+    double sample_from, sample_to;              /* `sample file`: its part in seconds, to 0 = the end */
     fract32 gain;
     int chain;                                  /* `chain on`: the OS's chain after the engines */
     int plug_flags;                             /* `flags N` (else --flags) */
@@ -422,6 +436,9 @@ void chain_end_block(fract32 *l, fract32 *r, SimFxRender render_fx);
 /* ---- wav.c --------------------------------------------------------------------------------------------------- */
 
 int wav_write(const char *path, const fract32 *interleaved, int64_t frames);
+/* A WAV or AIFF file as 16-bit mono at 44.1 kHz into out (at most max frames): its channels averaged, the part from
+ * `from` to `to` seconds (to 0: the end), resampled linearly. Returns the frames, or -1 (an error logged). */
+int64_t sound_read(const char *path, double from, double to, int16_t *out, int64_t max);
 double peak_dbfs(const fract32 *interleaved, int64_t from, int64_t to);
 double rms_dbfs(const fract32 *interleaved, int64_t from, int64_t to);
 double lin_dbfs(double x);

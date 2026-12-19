@@ -388,7 +388,40 @@ static int seq_get(int key)
     }
 }
 
-static const void *get_sample(int pack, uint8_t note) { (void)pack; (void)note; return 0; }
+/* The bench's sample pack, init's arg2 for instruments: one 32,768-frame slice (0.74 s) of a 220 Hz triangle with
+ * noise and loop points over its middle half, served for every note but every eighth call (NULL, as for a pack the OS
+ * hasn't loaded), so an engine's sample path is checked and timed. Instruments that ignore arg2 see no change. */
+#define BENCH_PACK          0x0a5a1e01u
+#define BENCH_SAMPLE_FRAMES 32768u
+static int16_t s_sample[BENCH_SAMPLE_FRAMES];
+static OpzSampleSlice s_slice;
+static uint32_t s_sample_calls;
+
+static void sample_init(void)
+{
+    uint32_t ph = 0, seed = 0x51a3e1u;
+    for (uint32_t i = 0; i < BENCH_SAMPLE_FRAMES; i++) {
+        int32_t tri = (int32_t)(ph >> 15) - 65536;   /* -65536..65535 */
+        tri = (tri < 0 ? -tri : tri) - 32768;           /* the triangle, -32768..32767 */
+        seed = seed * 1664525u + 1013904223u;
+        int32_t v = (tri >> 1) + ((int32_t)seed >> 20);
+        s_sample[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        ph += 21426800u;                                /* 220 Hz: 220 * 2^32 / 44100 */
+    }
+    s_slice.data = s_sample;
+    s_slice.frames = BENCH_SAMPLE_FRAMES;
+    s_slice.knobs = 8192;
+    s_slice.rate = OPZ_SLICE_RATE_UNITY;
+    s_slice.loopStart = BENCH_SAMPLE_FRAMES / 4u;
+    s_slice.loopEnd = BENCH_SAMPLE_FRAMES / 4u * 3u;
+}
+
+static const void *get_sample(int pack, uint8_t note)
+{
+    (void)note;
+    if ((uint32_t)pack != BENCH_PACK || (++s_sample_calls & 7u) == 0) return 0;
+    return &s_slice;
+}
 
 static const fract32 *const s_rf[5] = { bench_rf0, bench_rf1, bench_rf2, bench_rf3, bench_rf4 };
 
@@ -791,7 +824,8 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
         paint(&s_state[v][STATE_WORDS], GUARD_WORDS, PAINT);
         zero(&s_env[v].e, sizeof(Env));
         paint(s_env[v].guard, GUARD_WORDS, PAINT);
-        call(E_INIT, f_init, (uint32_t)s_state[v], c->track, 0, ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
+        call(E_INIT, f_init, (uint32_t)s_state[v], c->track, ENGINE_IS_FX ? 0 : BENCH_PACK,
+             ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
              (uint32_t)s_scratch, 0, v, &dt);
         stat_add(&ini, dt);
         if (!ENGINE_IS_FX) host_note_on(v);
@@ -1044,7 +1078,7 @@ static void soak_start(const BenchCase *c, int v, int drum, Stat *on, Stat *ini,
     uint32_t dt;
     if ((rnd() & 63) == 0) {
         for (int i = 0; i < STATE_WORDS; i++) s_state[v][i] = s_junk = s_junk * 1664525u + 1013904223u;
-        call(E_INIT, f_init, (uint32_t)s_state[v], c->soak_track[v], 0, 0, (uint32_t)s_scratch, 0, v, &dt);
+        call(E_INIT, f_init, (uint32_t)s_state[v], c->soak_track[v], BENCH_PACK, 0, (uint32_t)s_scratch, 0, v, &dt);
         stat_add(ini, dt);
         (*reinits)++;
     }
@@ -1103,7 +1137,8 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
         zero(&s_env[v].e, sizeof(Env));
         env_idle(&s_env[v].e);
         paint(s_env[v].guard, GUARD_WORDS, PAINT);
-        call(E_INIT, f_init, (uint32_t)s_state[v], ENGINE_IS_FX ? c->track : c->soak_track[v], 0,
+        call(E_INIT, f_init, (uint32_t)s_state[v], ENGINE_IS_FX ? c->track : c->soak_track[v],
+             ENGINE_IS_FX ? 0 : BENCH_PACK,
              ENGINE_IS_FX ? (uint32_t)FX_MEM : 0,
              (uint32_t)s_scratch, 0, v, &dt);
         stat_add(&ini, dt);
@@ -1297,6 +1332,7 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
 
 int main(void)
 {
+    sample_init();
     for (unsigned i = 0; i < sizeof bench_fills / sizeof bench_fills[0]; i++)
         zero((void *)bench_fills[i].addr, bench_fills[i].len);   /* the engine's .bss, as the loader's FILL blocks */
 

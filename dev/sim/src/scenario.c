@@ -350,9 +350,22 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 sc->allow |= 1 << k;
             }
         } else if (!strcmp(cmd, "sample")) {
-            NEED(2);
-            if (strcmp(argv[1], "builtin")) FAIL("sample builtin (the only pack opzsim serves)");
-            sc->sample = 1;
+            if (argc >= 2 && !strcmp(argv[1], "builtin") && argc == 2) {
+                sc->sample = SIM_SAMPLE_BUILTIN;
+            } else if (!strcmp(argv[1], "file") && (argc == 3 || argc == 5)) {
+                if (argc == 5 && (!num(argv[3], &d) || !num(argv[4], &d2) || d < 0 || d2 <= d))
+                    FAIL("sample file PATH FROM TO: seconds of the file, FROM < TO");
+                const char *slash = strrchr(path, '/');
+                int dir = argv[2][0] == '/' || !slash ? 0 : (int)(slash - path) + 1;   /* from the scenario's folder */
+                if (snprintf(sc->sample_path, sizeof sc->sample_path, "%.*s%s", dir, path, argv[2]) >=
+                    (int)sizeof sc->sample_path)
+                    FAIL("sample file: the path is too long");
+                sc->sample = SIM_SAMPLE_FILE;
+                sc->sample_from = argc == 5 ? d : 0;
+                sc->sample_to = argc == 5 ? d2 : 0;
+            } else {
+                FAIL("sample builtin | sample file PATH [FROM TO]");
+            }
         } else if (!strcmp(cmd, "seq")) {
             NEED(3);
             if (!num(argv[1], &d) || d < 0 || d > 15 || d != (int)d || !num(argv[2], &d2)) FAIL("seq ID VALUE (id 0..15)");
