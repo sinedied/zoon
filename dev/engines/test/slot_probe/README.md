@@ -1,10 +1,12 @@
 # slot_probe
 
-A test instrument for the unproven memory slots ([Q-16, H-16](../../../docs/open-questions.md#open)): the probe identity built into slot 90, the first slot past the proven 0–89, with a canary over its whole 5 KB window. Not a musical engine, never in the app's release catalog. Install it only on a spare project.
+A test instrument for the unproven memory slots ([Q-16, H-16](../../../docs/open-questions.md#open)): the probe identity built into one of them, with a canary over its whole 5 KB window. Not a musical engine, never in the app's release catalog. Install it only on a spare project.
+
+**Slot 90 is proven** [2026-12-19]: version 11 booted there, beeped 90, and its sines stayed clean through a long session and restarts. It is the community's now ([memory-slots.md](../../../sdk/memory-slots.md#community-range)). Version 12 is back in slot 58, the probe identity's. To test another slot (91–255, slot 255 next), set its `memoryslot`, raise both versions past the counter in [../README.md](../README.md), and follow the procedure below with that slot's number.
 
 | | |
 |---|---|
-| Identity | the probe identity: `host_probe`, plug 62901, version 11, **slot 90** (window `0x81C09000`–`0x81C0A3FF`), CRC `93811e46` ([README](../README.md)). Only the probe identity may take a slot above 89, never in a release (`isProbeIdentity` in `packages/core/src/engine/slots.ts`) |
+| Identity | the probe identity: `host_probe`, plug 62901, version 12, slot 58 (slot 90 for version 11, window `0x81C09000`–`0x81C0A3FF`, CRC `93811e46`) ([README](../README.md)). Only the probe identity may take a slot above 90, never in a release (`isProbeIdentity` in `packages/core/src/engine/slots.ts`) |
 | Kind | synth (`trackmask` 240: bass, lead, arp, chord) |
 | Canary | at every note-on it checks its window: its code and constants against their checksum taken at boot (`initModule`), and a pattern written at boot over the rest of the window (its `.bss`, 3,168 bytes, up to 8 bytes from the window's top). Anything else writing into the slot breaks one. A failed check latches until a restart |
 | P1 **sine** (0–191, latched at note-on) | intact: a sine at the note with TE's gains (level, pan, velocity, track) × the envelope |
@@ -29,4 +31,4 @@ Results for Q-16: boots, beeps 90 and stays clean through all that: slot 90 runs
 
 ## Back to slot 58
 
-In `plug.json`: `"memoryslot": 58`, `engine_version` and `plug.version` 12 (the counter in [../README.md](../README.md) to 12 too), then `npm run opz -- build dev/engines/test/slot_probe`, install, restart. The registration moves on the re-import, like `buffer` v18 ([memory-slots.md § Windows](../../../sdk/memory-slots.md#windows)). The same probe then beeps 5 and 8: a control (a buzz there too would mean the probe, not the slot).
+Version 12, this folder's: `npm run opz -- build dev/engines/test/slot_probe`, install, restart. The registration moves on the re-import, like `buffer` v18 ([memory-slots.md § Windows](../../../sdk/memory-slots.md#windows)). The same probe then beeps 5 and 8: a control (a buzz there too would mean the probe, not the slot).
