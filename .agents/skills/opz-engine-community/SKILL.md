@@ -11,7 +11,7 @@ description: >-
   (opz-engine), the DSP, scenarios, CPU and crash work itself (opz-engine, which this skill sends you to), or the
   app's engines page code.
 compatibility: >-
-  Node 24+, gh 2.99+ logged in, zoon's Blackfin and WebAssembly toolchains (dev/toolchain, dev/sim/README.md);
+  Node 24+, gh 2.99+ logged in, zoon's Blackfin and WebAssembly toolchains (dev/toolchain/setup.sh, wasi-sdk.sh);
   scripts/shot.mjs uses the repo's Playwright and the dev server (npm run dev).
 ---
 
@@ -23,6 +23,7 @@ Community engines live in [sinedied/zoon-community](https://github.com/sinedied/
 
 1. `ls community/.git` or clone: a contributor forks first (`gh repo fork sinedied/zoon-community --clone=false`), then `npm run community -- --repo https://github.com/<you>/zoon-community.git`. The maintainer: `npm run community`. Again later to pull and relink.
 2. In `community/`, `upstream` must point at `sinedied/zoon-community` (`git -C community remote add upstream https://github.com/sinedied/zoon-community.git` on a fork). Work on a branch per engine: `git -C community switch -c <name>`.
+3. CI's WebAssembly toolchain: `dev/toolchain/wasi-sdk.sh` (into `~/opt/wasi-sdk`). `make -s -C dev/sim wasm-cc` must print that wasi-sdk's `bin/clang`: Homebrew's LLVM builds a `dist/<name>.wasm` CI won't match.
 
 ## Create
 
@@ -40,10 +41,10 @@ Gates, in order. Don't skip one, don't reorder.
 2. **Icon.** No `icon.svg`: the **opz-engine-docs** icon procedure with **ten** concepts on one board. The user picks one or names what to refine, and refinement repeats until they choose.
 3. **Doc.** No `"doc"` in `plug.json`: the opz-engine-docs doc procedure, its `check.ts` clean.
 4. **README and changelog.** The **opz-engine-cleanup** short card, plus a credit line "by [@<handle>](https://github.com/<handle>)" and the license and credit of any ported DSP. `CHANGELOG.md`: a line per `plug.version`.
-5. **Release.** `npm run opz -- release engines/<name>`, its CPU from `opz cycles` in its `community/engines/README.md` row, then `opz build` and `opz catalog engines/<name>`.
-6. **Verify.** `npm run opz -- community verify engines/<name>`: every step ok. Explain each warning to the user (a tight CPU, loops to review). Fix and run it again until it passes: it is what CI runs.
+5. **Release.** zoon first, as CI has it: `git fetch origin`, then `git status -sb`. Behind `origin/main`: `git pull`. Ahead (unpushed zoon commits, the maintainer's case): ask the user (ask_user) to push zoon's main, never push it unasked: CI verifies with the pushed main. Then `npm run opz -- release engines/<name>`, its CPU from `opz cycles` in its `community/engines/README.md` row, then `opz build` and `opz catalog engines/<name>`.
+6. **Verify.** `npm run opz -- community verify engines/<name>`: every step ok. A warning on `zoon` or `wasm` means CI won't get the same result (zoon not CI's main, another WebAssembly toolchain): fix it (step 5's sync, setup step 3, then `opz catalog`), never explain it away. Explain the other warnings to the user (a tight CPU, loops to review). Fix and run it again until it passes: it is what CI runs.
 7. **Screenshots.** The dev server on (`lsof -iTCP:5190 -sTCP:LISTEN`, else `npm run dev`), then `node .agents/skills/opz-engine-community/scripts/shot.mjs <name> --out <session folder>`. It writes `<name>-docs.png` and `<name>-docs-dark.png`.
-8. **Pull request.** In `community/`: `git add engines/<name> README.md memory-slots.md`, `git commit -m "feat: add <name>"`, `git push -u origin <branch>`. Write the body in the session folder: one or two sentences on the sound, the output of `npm run -s opz -- community verify engines/<name> --markdown`, `![<name>](./<name>-docs.png)` and `![<name>, dark](./<name>-docs-dark.png)`, then `.github/pull_request_template.md`'s checklist ticked. From the session folder: `gh pr create -R sinedied/zoon-community --head <you>:<branch> --title "feat: add <name>" --body-file body.md --attach ./<name>-docs.png --attach ./<name>-docs-dark.png`. If the attach is refused (no push access on zoon-community), `node .agents/skills/opz-engine-community/scripts/upload.mjs --repo <you>/zoon-community <both pngs>` and put its Markdown in the body instead. Read the body back (`gh pr view --json body`): both images are `user-attachments` URLs. Once CI has run, an automated review approves the pull request or requests changes: show its findings to the user, fix them and push, it reviews each new push again. A maintainer merges.
+8. **Pull request.** In `community/`: `git add engines/<name> engines/README.md memory-slots.md`, `git commit -m "feat: add <name>"`, `git push -u origin <branch>`. Write the body in the session folder: one or two sentences on the sound, the output of `npm run -s opz -- community verify engines/<name> --markdown`, `![<name>](./<name>-docs.png)` and `![<name>, dark](./<name>-docs-dark.png)`, then `.github/pull_request_template.md`'s checklist ticked. From the session folder: `gh pr create -R sinedied/zoon-community --head <you>:<branch> --title "feat: add <name>" --body-file body.md --attach ./<name>-docs.png --attach ./<name>-docs-dark.png`. If the attach is refused (no push access on zoon-community), `node .agents/skills/opz-engine-community/scripts/upload.mjs --repo <you>/zoon-community <both pngs>` and put its Markdown in the body instead. Read the body back (`gh pr view --json body`): both images are `user-attachments` URLs. Once CI has run, an automated review approves the pull request or requests changes: show its findings to the user, fix them and push, it reviews each new push again. A maintainer merges.
 
 An update of a published engine: both versions raised (< 128), its CHANGELOG line, steps 5–8 again, `fix: <name> v<n>` or `feat: <name> v<n>`.
 
@@ -51,7 +52,8 @@ An update of a published engine: both versions raised (< 128), its CHANGELOG lin
 
 - **zoon's tables never hold a community row**, and a community engine never takes one of zoon's slots or ids: `opz new --community` and `opz community move` handle both. Hand edits are what verify's identity step catches.
 - **A slot is forever** once an OP-Z loaded the engine. The one exception: verify says another engine took the slot (two pull requests at once, after a rebase on `upstream/main`): `npm run opz -- community move engines/<name>` gives it the next free one, both versions raised.
-- **`dist/` is a fresh build of the source, byte for byte**: after any source change, `opz build` then `opz catalog`. Never edit or copy a `.engine` by hand.
+- **`dist/` is a fresh build of the source, byte for byte**: after any source change, `opz build` then `opz catalog`, with the pinned wasi-sdk for `dist/<name>.wasm`. Never edit or copy a `.engine` or `.wasm` by hand.
+- **CI isn't your checkout**: it verifies with zoon's pushed main (`vars.ZOON_REPO`) and wasi-sdk on Linux. A local pass with unpushed zoon commits, a zoon behind main or another WebAssembly toolchain isn't CI's: verify's `zoon` and `wasm` steps say which.
 - **The code step** accepts the SDK's `opz_*.h`, `stdint.h`, `stddef.h`, `stdbool.h`, `limits.h` and the engine's own files, asm only inside `#if defined(__bfin__)` (the host simulator runs the rest on the tester's machine), and no other files in the folder (notes and tools stay out).
 - **No CPU budget exceptions** for community engines: over budget fails verify.
 - **Original work** or GPL-compatible ported code with its credit, no teenage engineering material, no port of closed-source software: ask the user where any borrowed DSP comes from.
