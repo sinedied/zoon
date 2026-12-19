@@ -89,13 +89,14 @@ describe("picking", () => {
     expect(slotRefusal(25, used)).toBeNull();
   });
 
-  it("picks plug ids in order from 62900, then from 62000", () => {
+  it("picks plug ids in order from 62900, then from 62000, never a sample plug's", () => {
     const used = new Map([[62900, "a"]]);
     expect(pickPlugId(used)).toBe(62901);
-    const full = new Map(Array.from({ length: 100 }, (_, i) => [62900 + i, "x"] as const));
+    const full = new Map(Array.from({ length: 50 }, (_, i) => [62900 + i, "x"] as const));
     expect(pickPlugId(full)).toBe(62000);
     expect(plugIdRefusal(62900, used)).toMatch(/taken by a/);
     expect(plugIdRefusal(61000, used)).toMatch(/outside zoon's range 62000–62999/);
+    expect(plugIdRefusal(62950, used)).toMatch(/is a sample plug's/);
     expect(plugIdRefusal(62005, used)).toBeNull();
   });
 });

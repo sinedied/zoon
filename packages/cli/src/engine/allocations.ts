@@ -9,8 +9,10 @@ import { join } from "node:path";
 import {
   COMMUNITY_PLUG_IDS,
   type EngineRange,
+  isSamplePlugId,
   PLUG_IDS,
   rangeSlots,
+  SAMPLE_PLUG_IDS,
   type SlotClassKb,
   sharedSlotProblem,
   slotClassOf,
@@ -171,7 +173,7 @@ export function slotRefusal(
 
 /**
  * The first free plug id of a range: zoon's from PLUG_IDS.next up, then from the start of its range (skipping the
- * community's); the community's from its first up. Null when all are taken.
+ * community's and the sample plugs'); the community's from its first up. Null when all are taken.
  */
 export function pickPlugId(used: ReadonlyMap<number, string>, range: EngineRange = "zoon"): number | null {
   const order =
@@ -182,7 +184,8 @@ export function pickPlugId(used: ReadonlyMap<number, string>, range: EngineRange
           [PLUG_IDS.first, PLUG_IDS.next - 1],
         ];
   for (const [from, to] of order) {
-    for (let id = from!; id <= to!; id++) if (plugIdRange(id) === range && !used.has(id)) return id;
+    for (let id = from!; id <= to!; id++)
+      if (plugIdRange(id) === range && !isSamplePlugId(id) && !used.has(id)) return id;
   }
   return null;
 }
@@ -196,6 +199,9 @@ export function plugIdRefusal(
   if (r === null) return `plug id ${id} is outside zoon's range ${PLUG_IDS.first}–${PLUG_IDS.last}`;
   const owner = used.get(id);
   if (owner) return `plug id ${id} is already taken by ${owner}`;
+  if (isSamplePlugId(id)) {
+    return `plug id ${id} is a sample plug's (${SAMPLE_PLUG_IDS.first}–${SAMPLE_PLUG_IDS.last}): engines never take one`;
+  }
   if (r !== range) {
     return range === "community"
       ? `plug id ${id} is not one of the community's ${COMMUNITY_PLUG_IDS.first}–${COMMUNITY_PLUG_IDS.last}`

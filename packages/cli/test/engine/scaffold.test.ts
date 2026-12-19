@@ -171,7 +171,7 @@ describe("opz new --community", () => {
     );
     expect(() => planScaffold({ name: "a1", kind: "fx", slot: 40 }, croot)).toThrow(/the community's/);
     expect(() => planScaffold({ name: "a1", kind: "fx", plugId: 62600 }, croot)).toThrow(/the community's/);
-    expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", plugId: 62950 }, croot)).toThrow(
+    expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", plugId: 62920 }, croot)).toThrow(
       /not one of the community's/,
     );
     expect(() => planScaffold({ name: "a1", kind: "fx", range: "community", size: 50 }, croot)).toThrow(
