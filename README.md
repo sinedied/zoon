@@ -104,7 +104,7 @@ Setup, toolchains and the whole workflow are in the [developer guide](dev/README
 
 If you enjoy using zoon, consider supporting its development by giving it a star ⭐ on GitHub and buying me [a cup of coffee](https://ko-fi.com/sinedied).
 
-You can also support all my open-source projects through [GitHub Sponsors](https://github.com/sponsors/sinedied).
+<!-- You can also support all my open-source projects through [GitHub Sponsors](https://github.com/sponsors/sinedied). -->
 
 ## Credits
 
