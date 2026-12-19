@@ -1,12 +1,12 @@
 {
   "name": "host_probe",
   "kind": "synth",
-  "summary": "Test instrument for the unproven memory slots (H-16): a sine while slots 91–255 are intact, a buzz once not.",
-  "memoryslot": 255,
-  "engine_version": 13,
+  "summary": "Test instrument for the memory slots (H-16): a sine while its slot is intact, a buzz once not.",
+  "memoryslot": 58,
+  "engine_version": 14,
   "plug": {
     "id": 62901,
-    "version": 13,
+    "version": 14,
     "name": "host_probe",
     "trackmask": 240,
     "flags": 0,

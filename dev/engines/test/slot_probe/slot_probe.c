@@ -1,26 +1,26 @@
 /*
- * slot_probe: a test instrument with canaries for the unproven memory slots (H-16, Q-16: dev/docs/open-questions.md),
- * built into slot 255. At every note-on it checks its own 5 KB window: its code and constants against their checksum
- * at boot, and a pattern written at boot over the rest of the window (its .bss). The range canary covers every other
- * unproven slot (91–255 but its own, 820 KB): a pattern written there at boot, one 512-byte chunk of it checked in
- * each render of a sounding voice (a full pass in ~2.4 s of one held note). Anything else writing into one of those
- * slots breaks a canary.
+ * slot_probe: a test instrument with canaries for the memory slots (H-16, Q-16: dev/docs/open-questions.md), built
+ * into slot 58, the probe identity's (version 11 proved slot 90, version 13 slot 255 and the range). At every note-on
+ * it checks its own 5 KB window: its code and constants against their checksum at boot, and a pattern written at boot
+ * over the rest of the window (its .bss). Built with SLOT_PROBE_RANGE, the range canary covers slots 91–255 but its
+ * own: a pattern written there at boot, one 512-byte chunk of it checked in each render of a sounding voice (a full
+ * pass in ~2.4 s of one held note). Never on a unit with an engine in one of those slots: the fill overwrites it.
+ * Anything else writing into a slot it watches breaks a canary.
  *
  *   P1  latched at each note-on:
  *         0–191    sine  a sine at the note with TE's gains (opz_voice_gains), × the host envelope
  *         192–255  slot  the slot it runs in, beeped at a fixed level: each digit that many 1 kHz beeps, a 0 one long
- *                        500 Hz beep, a pause between digits (255: 2, 5 and 5 beeps). Hold the key
+ *                        500 Hz beep, a pause between digits (58: 5 and 8 beeps). Hold the key
  *   P2  unused
  *
  * Intact: clean tones. Once a check fails (latched until a restart): a buzz instead, a square chopped at ~21 Hz, in
  * both modes, from the next note-on, and the slot mode beeps the slot found written first (its own for its window).
  * The slot is read from where the export table sits (the 5 KB class's formula), not from plug.json. Off the OP-Z (the
- * simulator's host build, the lab) only the .bss pattern is checked and the slot reads 0. SLOT_PROBE_NO_RANGE builds
- * it without the range canary.
+ * simulator's host build, the lab) only the .bss pattern is checked and the slot reads 0.
  *
- * CPU (opz cycles, measured on version 13's code): worst block 118.8 cycles a sample a voice, 105.9 without the range
- * canary. The bench doesn't time the range's DDR reads (16 cache lines a render): more on the device. initModule:
- * ~672,000 cycles (the fill, ~1.7 ms at 400 MHz, at boot).
+ * CPU (opz cycles): worst block 105.9 cycles a sample a voice, 118.8 with the range canary (measured on version 13's
+ * code). The bench doesn't time the range's DDR reads (16 cache lines a render): more on the device. initModule with
+ * the range: ~672,000 cycles (the fill, ~1.7 ms at 400 MHz, at boot).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -28,7 +28,12 @@
 
 enum { MODE_SINE, MODE_SLOT };
 
-#define CANARY_WORDS 723          /* .bss up to the window's top in a slot of the 5 KB class */
+/* .bss up to the window's top in a slot of the 5 KB class */
+#if defined(SLOT_PROBE_RANGE)
+#define CANARY_WORDS 723
+#else
+#define CANARY_WORDS 793
+#endif
 #define CANARY_KEY   0x5107CA9Au
 #define SLOT58_BASE  0x81BE1000u  /* the 5 KB class's first slot */
 #define SLOT_BYTES   0x1400u
@@ -117,7 +122,7 @@ static void set_digits(uint32_t v)
     g.ndigits = n;
 }
 
-#if defined(__bfin__) && !defined(SLOT_PROBE_NO_RANGE)
+#if defined(__bfin__) && defined(SLOT_PROBE_RANGE)
 static inline int own_chunk(uint32_t a)
 {
     return a - (uint32_t)&opz_exports < SLOT_BYTES;
