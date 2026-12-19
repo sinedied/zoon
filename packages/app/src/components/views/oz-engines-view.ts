@@ -463,8 +463,13 @@ export class OzEnginesView extends LitElement {
       .row .zones {
         grid-area: 2 / 3;
         display: grid;
+        grid-template-columns: var(--fit, var(--cols));
         gap: 0 2px;
         margin-top: 6px;
+      }
+      /* too many ranges for one line: even chips, wrapped */
+      .row .zones.wrap {
+        row-gap: 2px;
       }
       /* a narrow page: the strip runs under the name too, so four ranges still fit */
       @container (width < 400px) {
@@ -788,18 +793,46 @@ export class OzEnginesView extends LitElement {
     if (widest > 0) for (const index of indexes) index.style.setProperty("--pill", `${widest}px`);
   }
 
-  /** Puts a strip's ranges under their names when one chip can't hold its name and range on a line. */
+  /**
+   * Puts a strip's ranges under their names when one chip can't hold its name and range on a line. Then every range
+   * must show whole: each chip at least as wide as its range (its name may end in an ellipsis), still as wide as its
+   * share of the travel when they all fit; when they can't fit on one line, the chips wrap in even columns.
+   */
   #fit() {
     for (const strip of this.renderRoot.querySelectorAll<HTMLElement>(".zones")) {
-      const tight = [...strip.children].some((chip) => {
+      strip.classList.remove("stack", "wrap");
+      strip.style.removeProperty("--fit");
+      // not laid out yet (a hidden page): the resize observer fits it once it has a width
+      if (!strip.clientWidth) continue;
+      const chips = [...strip.children] as HTMLElement[];
+      const pad = (chip: HTMLElement) => {
+        const style = getComputedStyle(chip);
+        return Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+      };
+      const tight = chips.some((chip) => {
         const name = chip.querySelector("b");
         const range = chip.querySelector(".label");
         if (!name || !range) return false;
-        const style = getComputedStyle(chip);
-        const room = chip.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-        return name.scrollWidth + 4 + range.scrollWidth > room - 2;
+        return name.scrollWidth + 4 + range.scrollWidth > chip.clientWidth - pad(chip) - 2;
       });
-      strip.classList.toggle("stack", tight);
+      if (!tight) continue;
+      // a range whole; a play mode its dot and the start of its name (measured on a line: stacked, a range stretches)
+      const floors = chips.map((chip) => {
+        const range = chip.querySelector<HTMLElement>(".label");
+        const name = chip.querySelector<HTMLElement>("b");
+        const need = range ? range.scrollWidth : 10 + Math.min(name?.scrollWidth ?? 0, 24);
+        return Math.ceil(need + pad(chip) + 1);
+      });
+      strip.classList.add("stack");
+      const gap = Number.parseFloat(getComputedStyle(strip).columnGap) || 0;
+      const room = strip.clientWidth - gap * (chips.length - 1);
+      if (floors.reduce((a, b) => a + b, 0) <= room) {
+        const cols = chips.map((chip, i) => `minmax(${floors[i]}px, ${chip.dataset.share ?? 1}fr)`);
+        strip.style.setProperty("--fit", cols.join(" "));
+      } else {
+        strip.classList.add("wrap");
+        strip.style.setProperty("--fit", `repeat(auto-fill, minmax(${Math.max(...floors)}px, 1fr))`);
+      }
     }
   }
 
@@ -825,13 +858,15 @@ export class OzEnginesView extends LitElement {
       <dd class="text">${k.text}</dd>
       ${
         k.zones.length
-          ? html`<dd class="zones" style="grid-template-columns: ${this.#columns(k.zones)}">
+          ? html`<dd class="zones" style="--cols: ${this.#columns(k.zones)}">
             ${k.zones.map((z) =>
               z.colour
-                ? html`<span title=${z.name} style="--m: var(--${z.colour}-fill)"
+                ? html`<span title=${z.name} data-share=${z.to - z.from + 1} style="--m: var(--${z.colour}-fill)"
                     ><i class="mode" aria-hidden="true"></i><b>${z.name}</b></span
                   >`
-                : html`<span title="${z.name} ${range(z)}"><b>${z.name}</b><span class="label">${range(z)}</span></span>`,
+                : html`<span title="${z.name} ${range(z)}" data-share=${z.to - z.from + 1}
+                    ><b>${z.name}</b><span class="label">${range(z)}</span></span
+                  >`,
             )}
           </dd>`
           : nothing
