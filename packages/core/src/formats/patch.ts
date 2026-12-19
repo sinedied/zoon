@@ -5,7 +5,14 @@
  * `plugs[]` entry is imported without a version check (used to send presets again).
  */
 
-import { ENGINE_NAME_RE, type EngineBundle, isProbeIdentity, MAX_SAFE_SLOT, PLUG_IDS, type Preset } from "../engine/index.ts";
+import {
+  ENGINE_NAME_RE,
+  type EngineBundle,
+  isProbeIdentity,
+  MAX_SAFE_SLOT,
+  PLUG_IDS,
+  type Preset,
+} from "../engine/index.ts";
 import { NOTHING_CHANGED, OpzRefusedError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import type { DevicePlug, PlugsFile } from "./settings.ts";
