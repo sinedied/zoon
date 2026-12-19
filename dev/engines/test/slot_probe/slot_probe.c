@@ -1,18 +1,26 @@
 /*
- * slot_probe: a test instrument with a canary for the unproven memory slots (H-16, Q-16: dev/docs/open-questions.md),
- * built into slot 90. At every note-on it checks its whole 5 KB window: its code and constants against their checksum
- * at boot, and a pattern written at boot over the rest of the window (its .bss). Anything else writing into the slot
- * breaks one of them.
+ * slot_probe: a test instrument with canaries for the unproven memory slots (H-16, Q-16: dev/docs/open-questions.md),
+ * built into slot 255. At every note-on it checks its own 5 KB window: its code and constants against their checksum
+ * at boot, and a pattern written at boot over the rest of the window (its .bss). The range canary covers every other
+ * unproven slot (91–255 but its own, 820 KB): a pattern written there at boot, one 512-byte chunk of it checked in
+ * each render of a sounding voice (a full pass in ~2.4 s of one held note). Anything else writing into one of those
+ * slots breaks a canary.
  *
  *   P1  latched at each note-on:
  *         0–191    sine  a sine at the note with TE's gains (opz_voice_gains), × the host envelope
  *         192–255  slot  the slot it runs in, beeped at a fixed level: each digit that many 1 kHz beeps, a 0 one long
- *                        500 Hz beep, a pause between digits (90: 9 beeps, a pause, a long low beep). Hold the key
+ *                        500 Hz beep, a pause between digits (255: 2, 5 and 5 beeps). Hold the key
  *   P2  unused
  *
- * Window intact: clean tones. Once a check fails (latched until a restart): a buzz instead, a square chopped at
- * ~21 Hz, in both modes. The slot is read from where the export table sits (the 5 KB class's formula), not from
- * plug.json. Off the OP-Z (the simulator's host build, the lab) only the pattern is checked and the slot reads 0.
+ * Intact: clean tones. Once a check fails (latched until a restart): a buzz instead, a square chopped at ~21 Hz, in
+ * both modes, from the next note-on, and the slot mode beeps the slot found written first (its own for its window).
+ * The slot is read from where the export table sits (the 5 KB class's formula), not from plug.json. Off the OP-Z (the
+ * simulator's host build, the lab) only the .bss pattern is checked and the slot reads 0. SLOT_PROBE_NO_RANGE builds
+ * it without the range canary.
+ *
+ * CPU (opz cycles, measured on version 13's code): worst block 118.8 cycles a sample a voice, 105.9 without the range
+ * canary. The bench doesn't time the range's DDR reads (16 cache lines a render): more on the device. initModule:
+ * ~672,000 cycles (the fill, ~1.7 ms at 400 MHz, at boot).
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -20,9 +28,16 @@
 
 enum { MODE_SINE, MODE_SLOT };
 
-#define CANARY_WORDS 792          /* .bss up to the window's top in a slot of the 5 KB class */
+#define CANARY_WORDS 723          /* .bss up to the window's top in a slot of the 5 KB class */
 #define CANARY_KEY   0x5107CA9Au
 #define SLOT58_BASE  0x81BE1000u  /* the 5 KB class's first slot */
+#define SLOT_BYTES   0x1400u
+#define RANGE_LO     0x81C0A400u  /* slot 91 */
+#define RANGE_HI     0x81CD8800u  /* the end of slot 255 */
+#define RANGE_KEY    0x9A1F0B5Eu
+#define CHUNK_SHIFT  9u           /* 512 bytes: a slot is 10 chunks */
+#define CHUNK_WORDS  (1u << (CHUNK_SHIFT - 2u))
+#define RANGE_CHUNKS ((RANGE_HI - RANGE_LO) >> CHUNK_SHIFT)
 #define FIXED_AMP    0x20000000   /* −12 dBFS */
 #define BUZZ_AMP     0x16000000   /* the square, about as loud as the sine */
 #define INC_HIGH     97391549u    /* 1 kHz: f · 2^32 / 44100 */
@@ -47,6 +62,7 @@ _Static_assert(sizeof(State) <= OPZ_VOICE_STATE_BYTES, "the voice state must fit
 static struct {
     const ModuleCallbackInterface *cb;
     uint32_t sum;             /* code and constants at boot */
+    uint32_t next;            /* the range's next chunk */
     uint8_t digits[3], ndigits, broken;
     uint32_t canary[CANARY_WORDS];
 } g;
@@ -74,12 +90,17 @@ static int canary_intact(void)
     return bad == 0;
 }
 
+/* The 5 KB class's slot holding address a. */
+static uint32_t slot_at(uint32_t a)
+{
+    if (a < SLOT58_BASE) return 0;
+    return 58u + ((((a - SLOT58_BASE) >> 10) * 52429u) >> 18); /* 5 KB a slot: KB / 5 */
+}
+
 static uint32_t slot_number(void)
 {
 #if defined(__bfin__)
-    uint32_t a = (uint32_t)&opz_exports;
-    if (a < SLOT58_BASE) return 0;
-    return 58u + ((((a - SLOT58_BASE) >> 10) * 52429u) >> 18); /* 5 KB a slot: KB / 5 */
+    return slot_at((uint32_t)&opz_exports);
 #else
     return 0;
 #endif
@@ -96,6 +117,41 @@ static void set_digits(uint32_t v)
     g.ndigits = n;
 }
 
+#if defined(__bfin__) && !defined(SLOT_PROBE_NO_RANGE)
+static inline int own_chunk(uint32_t a)
+{
+    return a - (uint32_t)&opz_exports < SLOT_BYTES;
+}
+
+static void range_fill(void)
+{
+    for (uint32_t a = RANGE_LO; a < RANGE_HI; a += 1u << CHUNK_SHIFT) {
+        if (own_chunk(a)) continue;
+        volatile uint32_t *p = (volatile uint32_t *)a;
+        for (uint32_t i = 0; i < CHUNK_WORDS; i++) p[i] = (uint32_t)(uintptr_t)&p[i] ^ RANGE_KEY;
+    }
+    __asm__ volatile("CSYNC;" ::: "memory");
+}
+
+/* One chunk of the range, the next each call: the first one found written latches its slot into the report. */
+static void range_step(void)
+{
+    uint32_t a = RANGE_LO + (g.next << CHUNK_SHIFT);
+    g.next = g.next + 1u < RANGE_CHUNKS ? g.next + 1u : 0u;
+    if (own_chunk(a)) return;
+    const volatile uint32_t *p = (const volatile uint32_t *)a;
+    uint32_t bad = 0;
+    for (uint32_t i = 0; i < CHUNK_WORDS; i++) bad |= p[i] ^ ((uint32_t)(uintptr_t)&p[i] ^ RANGE_KEY);
+    if (bad && !g.broken) {
+        g.broken = 1;
+        set_digits(slot_at(a));
+    }
+}
+#else
+static inline void range_fill(void) {}
+static inline void range_step(void) {}
+#endif
+
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
 {
     (void)version;
@@ -105,7 +161,9 @@ uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_
     for (int i = 0; i < CANARY_WORDS; i++) c[i] = (uint32_t)(uintptr_t)&c[i] ^ CANARY_KEY;
     g.sum = image_sum();
     g.broken = 0;
+    g.next = 0;
     set_digits(slot_number());
+    range_fill();
     return 1;
 }
 
@@ -161,6 +219,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
 {
     State *s = state;
     if (OPZ_ADSR_STAGE(env) == OPZ_STAGE_IDLE) return;
+    range_step();
     g.cb->updateParametersADSR(env, params[OPZ_P_ATTACK], params[OPZ_P_DECAY], params[OPZ_P_SUSTAIN],
                                params[OPZ_P_RELEASE]);
 
