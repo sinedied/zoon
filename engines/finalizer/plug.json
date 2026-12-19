@@ -1,0 +1,276 @@
+{
+  "name": "finalizer",
+  "kind": "fx",
+  "master": true,
+  "summary": "One-knob mastering for the master track: tone, glue, loudness and a brickwall ceiling.",
+  "memoryslot": 55,
+  "engine_version": 1,
+  "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
+  "plug": {
+    "id": 62922,
+    "version": 1,
+    "name": "finalizer",
+    "trackmask": 2048,
+    "flags": 0,
+    "parameter_names": ["amount", "drive"]
+  },
+  "presets": "presets.json",
+  "tweaks": [
+    {
+      "name": "xover",
+      "default": 120,
+      "min": 60,
+      "max": 250,
+      "step": 5,
+      "unit": "Hz",
+      "description": "low / upper crossover, and the bass mono's"
+    },
+    {
+      "name": "air",
+      "default": 9000,
+      "min": 4000,
+      "max": 16000,
+      "step": 250,
+      "unit": "Hz",
+      "description": "the air band's edge"
+    },
+    {
+      "name": "low_shelf",
+      "default": 15,
+      "min": -60,
+      "max": 60,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "low band's gain from P1 128 up (scaled in from P1 0)"
+    },
+    {
+      "name": "air_shelf",
+      "default": 25,
+      "min": -60,
+      "max": 80,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "air band's gain from P1 128 up (scaled in from P1 0)"
+    },
+    {
+      "name": "width",
+      "default": 15,
+      "min": 0,
+      "max": 60,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "side above the crossover from P1 128 up (the side below it is always removed: mono bass)"
+    },
+    {
+      "name": "target_lo",
+      "default": -18,
+      "min": -30,
+      "max": -6,
+      "unit": "dB",
+      "description": "the leveler's loudness target at P1 1 (K-weighted, near LUFS)"
+    },
+    {
+      "name": "target_hi",
+      "default": -9,
+      "min": -24,
+      "max": -4,
+      "unit": "dB",
+      "description": "the leveler's loudness target at P1 255"
+    },
+    {
+      "name": "lev_up",
+      "default": 12,
+      "min": 0,
+      "max": 18,
+      "unit": "dB",
+      "description": "the most the leveler lifts"
+    },
+    {
+      "name": "lev_down",
+      "default": 6,
+      "min": 0,
+      "max": 18,
+      "unit": "dB",
+      "description": "the most the leveler cuts"
+    },
+    {
+      "name": "lev_time",
+      "default": 1000,
+      "min": 200,
+      "max": 5000,
+      "step": 100,
+      "unit": "ms",
+      "description": "how fast the leveler learns a louder mix (a quieter one it learns at lev_fall)"
+    },
+    {
+      "name": "lev_rate",
+      "default": 40,
+      "min": 5,
+      "max": 200,
+      "decimals": 1,
+      "unit": "dB/s",
+      "description": "the fastest the leveler's gain rises (it falls twice as fast)"
+    },
+    {
+      "name": "lev_fall",
+      "default": 2,
+      "min": 0,
+      "max": 50,
+      "decimals": 1,
+      "unit": "dB/s",
+      "description": "how fast the loudness it learned falls in a quieter passage: slowly, so a breakdown stays a breakdown"
+    },
+    {
+      "name": "gate",
+      "default": -50,
+      "min": -70,
+      "max": -30,
+      "unit": "dB",
+      "description": "under this loudness the leveler holds"
+    },
+    {
+      "name": "gate_rel",
+      "default": 10,
+      "min": 6,
+      "max": 40,
+      "unit": "dB",
+      "description": "and this far under the loudness it learned (silence, tails and long breakdowns teach it nothing)"
+    },
+    {
+      "name": "budget_lo",
+      "default": 3,
+      "min": 0,
+      "max": 12,
+      "unit": "dB",
+      "description": "the limiting the leveler allows at P1 1 (it lifts no further)"
+    },
+    {
+      "name": "budget_hi",
+      "default": 8,
+      "min": 0,
+      "max": 18,
+      "unit": "dB",
+      "description": "the limiting the leveler allows at P1 255"
+    },
+    {
+      "name": "glue_thresh",
+      "default": 0,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "upper band's compressor threshold, from the loudness target"
+    },
+    {
+      "name": "glue_low",
+      "default": 2,
+      "min": -12,
+      "max": 12,
+      "unit": "dB",
+      "description": "low band's compressor threshold, from the loudness target"
+    },
+    {
+      "name": "ratio_lo",
+      "default": 12,
+      "min": 10,
+      "max": 40,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "the compressor's ratio at P1 1"
+    },
+    {
+      "name": "ratio_hi",
+      "default": 25,
+      "min": 10,
+      "max": 100,
+      "decimals": 1,
+      "unit": ":1",
+      "description": "the compressor's ratio at P1 255"
+    },
+    {
+      "name": "glue_knee",
+      "default": 6,
+      "min": 0,
+      "max": 12,
+      "unit": "dB",
+      "description": "the compressor's soft knee (0: hard)"
+    },
+    {
+      "name": "glue_attack",
+      "default": 20,
+      "min": 1,
+      "max": 100,
+      "unit": "ms",
+      "description": "the compressor's attack (its slow envelope's: 8 times it)"
+    },
+    {
+      "name": "glue_release",
+      "default": 120,
+      "min": 20,
+      "max": 1000,
+      "step": 10,
+      "unit": "ms",
+      "description": "the compressor's release after a short burst"
+    },
+    {
+      "name": "glue_slow",
+      "default": 800,
+      "min": 100,
+      "max": 5000,
+      "step": 50,
+      "unit": "ms",
+      "description": "the compressor's release after a long loud passage"
+    },
+    {
+      "name": "glue_max",
+      "default": 6,
+      "min": 1,
+      "max": 20,
+      "unit": "dB",
+      "description": "the compressor's most reduction"
+    },
+    {
+      "name": "ceiling",
+      "default": -10,
+      "min": -60,
+      "max": 0,
+      "decimals": 1,
+      "unit": "dBFS",
+      "description": "no output peak above it"
+    },
+    {
+      "name": "lim_hold",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "unit": "ms",
+      "description": "the limiter holds its gain this long after a peak (at least a bass period: no gain riding the wave)"
+    },
+    {
+      "name": "lim_release",
+      "default": 60,
+      "min": 10,
+      "max": 500,
+      "step": 5,
+      "unit": "ms",
+      "description": "the limiter's release"
+    },
+    {
+      "name": "lim_slow",
+      "default": 300,
+      "min": 50,
+      "max": 2000,
+      "step": 10,
+      "unit": "ms",
+      "description": "the limiter's release while it keeps limiting"
+    },
+    {
+      "name": "clip_drive",
+      "default": 15,
+      "min": 0,
+      "max": 60,
+      "decimals": 1,
+      "unit": "dB",
+      "description": "at P1 255 the limiter lets peaks this far over the ceiling, the soft clip rounds them under it (from P1 171 up)"
+    }
+  ]
+}

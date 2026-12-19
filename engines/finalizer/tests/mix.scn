@@ -1,0 +1,53 @@
+# finalizer: a supasaw lead through the OP-Z's whole chain, loud chords and soft notes, P1 swept up from 0 (the
+# mix as it is) to 255 and held: the mix leveled, glued and limited.
+source engines/supasaw
+chain on
+tempo 120
+steps 64
+tail 1.0
+track lead
+note 0 C3 3 127
+note 0 G3 3 127
+note 0 E4 3 127
+note 4 C5 1 30
+note 6 G4 1 30
+note 8 C3 3 127
+note 8 G3 3 127
+note 8 E4 3 127
+note 12 C5 1 30
+note 14 G4 1 30
+note 16 C3 3 127
+note 16 G3 3 127
+note 16 E4 3 127
+note 20 C5 1 30
+note 22 G4 1 30
+note 24 C3 3 127
+note 24 G3 3 127
+note 24 E4 3 127
+note 28 C5 1 30
+note 30 G4 1 30
+note 32 C3 3 127
+note 32 G3 3 127
+note 32 E4 3 127
+note 36 C5 1 30
+note 38 G4 1 30
+note 40 C3 3 127
+note 40 G3 3 127
+note 40 E4 3 127
+note 44 C5 1 30
+note 46 G4 1 30
+note 48 C3 3 127
+note 48 G3 3 127
+note 48 E4 3 127
+note 52 C5 1 30
+note 54 G4 1 30
+note 56 C3 3 127
+note 56 G3 3 127
+note 56 E4 3 127
+note 60 C5 1 30
+note 62 G4 1 30
+track master
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+sweep p1 0 255 8 40
+expect sound 0 64
+expect peak_below 0

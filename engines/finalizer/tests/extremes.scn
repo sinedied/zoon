@@ -1,0 +1,15 @@
+# finalizer: a full-scale sweep, P1 jumping between 0 and 255 (the bypass left and re-entered), then 128: no wrap, no
+# stuck gain, the ceiling held.
+tempo 200
+steps 24
+tail 0.5
+track master
+input sweep 30 16000 0.99
+preset 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+param p1 255 4
+param p1 0 8
+param p1 255 12
+param p1 128 16
+expect sound 0 24
+expect peak_below -0.9 5 9
+expect peak_below -0.9 13 24

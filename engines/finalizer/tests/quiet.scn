@@ -1,0 +1,10 @@
+# finalizer: quiet noise (-34 dBFS) at P1 128 for 8 s: the leveler learns it and lifts it toward the target.
+tempo 120
+steps 64
+tail 0.2
+track master
+input noise 0.02
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 128
+expect sound 0 64
+expect peak_below -0.9 1 64

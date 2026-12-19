@@ -1,0 +1,9 @@
+# finalizer: silence at P1 255: nothing is made of it (the leveler holds under its gate).
+tempo 120
+steps 16
+tail 0.2
+track master
+input silence
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 255
+expect silence 0 16

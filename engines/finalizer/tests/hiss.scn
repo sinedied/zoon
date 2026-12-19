@@ -1,0 +1,9 @@
+# finalizer: hiss at -90 dBFS at P1 255: under the leveler's gate, it is not lifted.
+tempo 120
+steps 32
+tail 0.2
+track master
+input noise 0.00003
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 255
+expect peak_below -70
