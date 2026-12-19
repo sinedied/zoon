@@ -1081,7 +1081,7 @@ export class OzEnginesView extends LitElement {
         <h2 id="community">community</h2>
         <p class="lede">
           Engines made by other OP-Z users and shared through
-          <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>, where yours can join them.
+          <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>.
         </p>
       </div>
       ${sections.map((s) => this.#section(s, "community-"))}`;
