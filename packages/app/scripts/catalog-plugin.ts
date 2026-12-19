@@ -242,7 +242,9 @@ export function catalogPlugin(
     // load() can only watch files that exist: a new icon, build, release or engine folder must reload the catalog too.
     configureServer(server) {
       if (!includeBuilds) return;
-      const dirs = [enginesDir, testEnginesDir, communityDirOf(enginesDir)];
+      // the community's engines by their real path (community/engines/<name>/…): their links in engines/ report no
+      // change inside them, and a new one only adds a link
+      const dirs = [enginesDir, testEnginesDir, join(communityDirOf(enginesDir), "engines")];
       server.watcher.add(dirs);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const reload = (file: string) => {

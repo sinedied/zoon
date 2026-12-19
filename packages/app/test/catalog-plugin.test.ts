@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utim
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { catalogPlugin, readCatalog } from "../scripts/catalog-plugin.ts";
+import { catalogPlugin, isCatalogSource, readCatalog } from "../scripts/catalog-plugin.ts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures/fx_fixture");
 let root = "";
@@ -63,6 +63,15 @@ describe("engine catalog", () => {
       [62000, undefined, "released"],
       [62500, true, "experimental"],
     ]);
+  });
+
+  it("reloads for a community engine's files, watched in the community's engines folder", () => {
+    const dirs = ["/z/engines", "/z/dev/engines/test", "/z/community/engines"];
+    expect(isCatalogSource("/z/community/engines/alias/plug.json", dirs)).toBe(true);
+    expect(isCatalogSource("/z/community/engines/alias/build/alias.engine", dirs)).toBe(true);
+    expect(isCatalogSource("/z/community/engines/README.md", dirs)).toBe(true);
+    expect(isCatalogSource("/z/community/engines/alias/alias.c", dirs)).toBe(false);
+    expect(isCatalogSource("/z/community/start.md", dirs)).toBe(false);
   });
 
   it("leaves a broken community engine out with a warning, never failing the build", () => {
