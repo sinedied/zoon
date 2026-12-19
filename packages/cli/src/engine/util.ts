@@ -34,6 +34,7 @@ export function paths(root = ROOT) {
     simBuild: join(root, "dev/sim/build"),
     device: join(root, "dev/sim/device"),
     setup: join(root, "dev/toolchain/setup.sh"),
+    wasiSdk: join(root, "dev/toolchain/wasi-sdk.sh"),
   };
 }
 

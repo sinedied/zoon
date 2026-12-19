@@ -1,9 +1,10 @@
 /** The WebAssembly build: the engine linked with the host model (dev/sim/wasm/websim.c) for the lab. */
 
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { type EngineDir, loadEngine } from "./engine-dir.ts";
 import { writeTweakHeader } from "./tweaks.ts";
-import { paths, run, ToolchainMissing } from "./util.ts";
+import { exists, paths, run, ToolchainMissing } from "./util.ts";
 
 export interface WasmBuild {
   ok: boolean;
@@ -67,4 +68,26 @@ export function buildWasm(e: EngineDir, out = wasmPath(e), linked: Linked = {}):
     throw new ToolchainMissing(`no WebAssembly toolchain: ${missing[1]} (dev/sim/README.md)`);
   }
   return { ok: r.code === 0, wasm: out, log };
+}
+
+/** The wasi-sdk release dev/toolchain/wasi-sdk.sh installs: CI's toolchain, the reference for dist/<name>.wasm. */
+export function pinnedWasiSdk(root?: string): string | undefined {
+  const file = paths(root).wasiSdk;
+  return exists(file) ? /^WASI_SDK_VERSION=(\S+)$/m.exec(readFileSync(file, "utf8"))?.[1] : undefined;
+}
+
+/**
+ * The toolchain make -C dev/sim wasm builds with: a wasi-sdk (its VERSION file beside bin/) by its version, else the
+ * compiler's own version line ("Homebrew clang version 23.1.5").
+ */
+export function wasmToolchain(root?: string): { name: string; wasiSdk?: string } | undefined {
+  const cc = run("make", ["-s", "-C", paths(root).sim, "wasm-cc"]).stdout.trim();
+  if (!cc) return undefined;
+  const version = join(dirname(dirname(cc)), "VERSION");
+  if (isAbsolute(cc) && exists(version)) {
+    const v = readFileSync(version, "utf8").split("\n")[0]?.trim();
+    if (v) return { name: `wasi-sdk ${v}`, wasiSdk: v };
+  }
+  const line = run(cc, ["--version"]).stdout.split("\n")[0]?.trim();
+  return line ? { name: line } : undefined;
 }

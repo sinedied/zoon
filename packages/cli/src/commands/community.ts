@@ -32,6 +32,8 @@ took its slot first. A unit that played it keeps the old plug: clear it from its
   --author H    set plug.json's author (a GitHub handle)
 
 opz community verify: the gate a community engine passes before it is published, and what zoon-community's CI runs:
+  zoon        this zoon is the main CI verifies with: no commit or edit to its CLI, SDK or simulator that origin/main
+              lacks or has (a warning, after a git fetch outside CI)
   identity    in community/, its slot and plug id the community's, recorded for it, used by no other engine, its name
               no TE engine's nor zoon's
   code        it includes only the SDK's headers, freestanding C headers and its own files, no asm outside
@@ -40,7 +42,8 @@ opz community verify: the gate a community engine passes before it is published,
   release     opz catalog's checks (doc, icon, README, presets, author, status row with its CPU) and a CHANGELOG.md
   check       the manifest, every scenario in the simulator, the goldens
   dist        dist/<name>.engine is byte for byte a fresh build of its source
-  wasm        dist/<name>.wasm against a fresh build (a warning: it depends on the WebAssembly toolchain)
+  wasm        dist/<name>.wasm against a fresh build with CI's wasi-sdk (dev/toolchain/wasi-sdk.sh): a warning,
+              with another toolchain too
   crashcheck  opz crashcheck --full: 0 errors
   cycles      opz cycles within its kind's budget (no exceptions for community engines)
   loops       .agents/skills/opz-engine/scripts/loops.ts' list, to review

@@ -1,6 +1,6 @@
 /**
  * `opz community verify`: the gate a community engine passes before it is published, what zoon-community's CI runs
- * on every contribution. Its identity (range, name, slot and plug id against both tables and every engine), its code
+ * on every contribution, with zoon's pushed main (the zoon step: whether this checkout is that main). Its identity (range, name, slot and plug id against both tables and every engine), its code
  * (what it may include, no native asm: the host simulator runs it on the machine that tests it), its release
  * (opz catalog's checks, an author, a changelog), then the device build, the simulator and goldens, the crash check,
  * the cycles, and its committed dist/ against a fresh build. Prints a summary for the pull request.
@@ -16,7 +16,7 @@ import { type EngineDir, readJson } from "./engine-dir.ts";
 import { engineRange, rangeProblems } from "./ranges.ts";
 import { writeTweakHeader } from "./tweaks.ts";
 import { exists, paths, ROOT, rel } from "./util.ts";
-import { buildDistWasm, distWasmPath } from "./wasm.ts";
+import { buildDistWasm, distWasmPath, pinnedWasiSdk, wasmToolchain } from "./wasm.ts";
 
 export type VerifyStatus = "ok" | "fail" | "warn" | "skip";
 
@@ -27,6 +27,8 @@ export interface VerifyStep {
 }
 
 export interface VerifySummary {
+  /** zoon's commit verify ran with. */
+  zoon?: string;
   slot: number;
   classKb: number;
   plugId: number;
@@ -58,6 +60,8 @@ export interface VerifyOptions {
   quick?: boolean;
   toolchain?: string;
   root?: string;
+  /** Fetch zoon's origin main before comparing (default: outside CI, which checks that main out itself). */
+  fetch?: boolean;
 }
 
 /** The SDK headers and the freestanding C headers an engine may include, besides its own files. */
@@ -186,6 +190,38 @@ function opz(args: string[], root: string): Run {
 
 const TOOLCHAIN_MISSING = 3;
 
+/** What can change verify's outcome in zoon: its CLI, core, SDK, simulator and toolchains. */
+const VERIFY_PATHS = ["packages/cli", "packages/core", "dev/sdk", "dev/sim", "dev/toolchain"];
+
+/**
+ * zoon itself against the main CI verifies with (origin/main): commits there or here, or uncommitted edits, that touch
+ * what verify runs. A warning: a pass on a zoon that isn't CI's says nothing of CI's.
+ */
+export function zoonStep(root = ROOT, fetch = !process.env.CI): { step: VerifyStep; commit?: string } {
+  const git = (...args: string[]) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8", timeout: 30_000 });
+  const head = git("rev-parse", "--short", "HEAD");
+  if (head.status !== 0) return { step: { step: "zoon", status: "skip", detail: "not a git checkout" } };
+  const commit = head.stdout.trim();
+  const fetched = !fetch || git("fetch", "--quiet", "origin", "main").status === 0;
+  if (git("rev-parse", "--verify", "--quiet", "origin/main").status !== 0)
+    return { step: { step: "zoon", status: "skip", detail: `${commit}, no origin/main to compare with` }, commit };
+  const count = (range: string) => Number(git("rev-list", "--count", range, "--", ...VERIFY_PATHS).stdout.trim()) || 0;
+  const ahead = count("origin/main..HEAD");
+  const behind = count("HEAD..origin/main");
+  const dirty = git("status", "--porcelain", "--", ...VERIFY_PATHS)
+    .stdout.split("\n")
+    .filter(Boolean).length;
+  const what = "to its CLI, SDK or simulator";
+  const problems = [
+    ...(ahead ? [`${ahead} commit(s) ${what} origin/main lacks: CI verifies with the pushed main, push zoon`] : []),
+    ...(behind ? [`${behind} commit(s) ${what} behind origin/main, which CI verifies with: git pull`] : []),
+    ...(dirty ? [`${dirty} uncommitted change(s) ${what}, which CI doesn't have`] : []),
+  ];
+  const note = fetched ? [] : ["not fetched: compared with the last fetched origin/main"];
+  const detail = [...(problems.length ? problems : [`${commit}, as origin/main`]), ...note].join("\n");
+  return { step: { step: "zoon", status: problems.length ? "warn" : "ok", detail }, commit };
+}
+
 /** Verifies one community engine. */
 export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyReport {
   const root = opts.root ?? ROOT;
@@ -198,7 +234,10 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
       detail: [...problems, ...warnings.map((w) => `warning: ${w}`)].join("\n") || ok,
     });
   const m = e.manifest;
+  const zoon = zoonStep(root, opts.fetch);
+  steps.push(zoon.step);
   const summary: VerifySummary = {
+    ...(zoon.commit ? { zoon: zoon.commit } : {}),
     slot: m.memoryslot,
     classKb: slotClassOf(m.memoryslot),
     plugId: m.plug.id,
@@ -266,7 +305,7 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
         `dist/${e.name}.engine is a fresh build's, byte for byte`,
       );
     }
-    steps.push(wasmStep(e));
+    steps.push(wasmStep(e, root));
 
     const cc = opz(["crashcheck", dir, ...(opts.quick ? [] : ["--full"]), ...tc], root);
     const errors = Number(cc.json?.errors ?? Number.NaN);
@@ -325,22 +364,35 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
   return { name: e.name, dir: e.dir, ok: steps.every((s) => s.status !== "fail"), steps, summary };
 }
 
-/** dist/<name>.wasm against a fresh build: only a warning (the page's player, in the browser's sandbox, and its bytes
- * depend on the WebAssembly toolchain's version). The committed file is left as it was. */
-function wasmStep(e: EngineDir): VerifyStep {
+/**
+ * dist/<name>.wasm against a fresh build: only a warning (the page's player, in the browser's sandbox). Its bytes depend
+ * on the WebAssembly toolchain: CI's pinned wasi-sdk (dev/toolchain/wasi-sdk.sh) is the reference, so a match with
+ * another toolchain is a warning too. The committed file is left as it was.
+ */
+function wasmStep(e: EngineDir, root: string): VerifyStep {
   const file = distWasmPath(e);
   if (!exists(file))
     return { step: "wasm", status: "fail", detail: `no dist/${e.name}.wasm: opz catalog ${rel(e.dir)}` };
+  const pin = pinnedWasiSdk(root);
+  const reference = pin ? `wasi-sdk ${pin}` : "CI's wasi-sdk";
+  const tc = wasmToolchain(root);
+  const pinned = !!pin && tc?.wasiSdk === pin;
   const before = readFileSync(file);
-  let detail = `dist/${e.name}.wasm is a fresh build's, byte for byte`;
+  let detail = `dist/${e.name}.wasm is a fresh build's with ${tc?.name ?? "this toolchain"}, byte for byte`;
   let status: VerifyStatus = "ok";
   try {
     const b = buildDistWasm(e);
     if (!b.ok)
       return { step: "wasm", status: "warn", detail: `no fresh build to compare: ${b.log.split("\n").at(-1)}` };
-    if (!readFileSync(file).equals(before)) {
+    const same = readFileSync(file).equals(before);
+    if (!pinned) {
       status = "warn";
-      detail = `dist/${e.name}.wasm differs from a fresh build (another WebAssembly toolchain?): CI's wasi-sdk is the reference`;
+      detail =
+        `dist/${e.name}.wasm ${same ? "matches" : "differs from"} a fresh build with ${tc?.name ?? "an unknown toolchain"}, not CI's ` +
+        `${reference}: install it (dev/toolchain/wasi-sdk.sh), then opz catalog ${rel(e.dir)}`;
+    } else if (!same) {
+      status = "warn";
+      detail = `dist/${e.name}.wasm differs from a fresh build with ${reference}, CI's: opz catalog ${rel(e.dir)}`;
     }
   } catch (err) {
     status = "warn";
@@ -366,6 +418,7 @@ export function markdown(r: VerifyReport): string {
   const s = r.summary;
   const rows: [string, string][] = [
     ["Engine", `\`${r.name}\`${s.author ? ` by @${s.author}` : ""}`],
+    ...(s.zoon ? [["Verified with zoon", `\`${s.zoon}\``] as [string, string]] : []),
     ["Version", String(s.version)],
     ["Memory slot", `${s.slot} (${s.classKb} KB)`],
     ["Plug id", String(s.plugId)],

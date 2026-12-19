@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { readAllocations, updateAllocation } from "../../src/engine/allocations.ts";
@@ -6,7 +8,7 @@ import { loadEngine } from "../../src/engine/engine-dir.ts";
 import { readEngineStatus } from "../../src/engine/engine-status.ts";
 import { move, planMove } from "../../src/engine/move.ts";
 import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";
-import { codeProblems, identityProblems } from "../../src/engine/verify.ts";
+import { codeProblems, identityProblems, zoonStep } from "../../src/engine/verify.ts";
 import { fakeCommunity, fakeRoot, removeScratch } from "./helpers.ts";
 
 const root = fakeRoot("community");
@@ -100,4 +102,43 @@ describe("opz community verify", () => {
     writeFileSync(c, source);
     expect(existsSync(join(dir, "build/gen"))).toBe(true);
   });
+
+  it("warns when zoon isn't the main CI verifies with: its CLI, SDK or simulator ahead, behind or edited", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "zoon-zoonstep-"));
+    const [origin, zoon, other] = ["origin.git", "zoon", "other"].map((d) => join(scratch, d));
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "pipe" });
+    const commit = (cwd: string, file: string) => {
+      mkdirSync(join(cwd, file, ".."), { recursive: true });
+      writeFileSync(join(cwd, file), `${Math.random()}`);
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-qm", file);
+    };
+    try {
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      execFileSync("git", ["clone", "-q", origin, zoon], { stdio: "pipe" });
+      commit(zoon, "packages/cli/a.ts");
+      git(zoon, "push", "-q", "origin", "main");
+      const step = (fetch = false) => zoonStep(zoon, fetch).step;
+      expect(step()).toMatchObject({ status: "ok" });
+      commit(zoon, "docs/a.md");
+      expect(step()).toMatchObject({ status: "ok" });
+      commit(zoon, "dev/sim/a.c");
+      expect(step()).toMatchObject({ status: "warn", detail: expect.stringMatching(/^1 commit\(s\) .* push zoon$/) });
+      git(zoon, "push", "-q", "origin", "main");
+      writeFileSync(join(zoon, "dev/sim/a.c"), "edited");
+      expect(step().detail).toMatch(/1 uncommitted change/);
+      git(zoon, "checkout", "-q", "--", ".");
+      execFileSync("git", ["clone", "-q", origin, other], { stdio: "pipe" });
+      commit(other, "dev/sdk/a.h");
+      git(other, "push", "-q", "origin", "main");
+      expect(step()).toMatchObject({ status: "ok" });
+      expect(step(true)).toMatchObject({
+        status: "warn",
+        detail: expect.stringMatching(/behind origin\/main.*git pull/),
+      });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
