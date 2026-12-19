@@ -5,16 +5,16 @@
  * `plugs[]` entry is imported without a version check (used to send presets again).
  */
 
-import { ENGINE_NAME_RE, type EngineBundle, isProbeIdentity, PLUG_IDS, type Preset } from "../engine/index.ts";
+import { ENGINE_NAME_RE, type EngineBundle, isProbeIdentity, MAX_SAFE_SLOT, PLUG_IDS, type Preset } from "../engine/index.ts";
 import { NOTHING_CHANGED, OpzRefusedError } from "../errors.ts";
 import { deviceJson } from "../json.ts";
 import type { DevicePlug, PlugsFile } from "./settings.ts";
 import { isZoonPlugId, slotClash, TE_ENGINES } from "./settings.ts";
 
 export const PATCH = "settings/patch.json";
-/** Memory slots zoon may use: 1–89 (0 catches definitions without a slot; 90+ not proven, the probe identity's only). */
+/** Memory slots zoon may use: 1–90 (0 catches definitions without a slot; 91+ not proven, the probe identity's only). */
 export const MEMORY_SLOT_MIN = 1;
-export const MEMORY_SLOT_MAX = 89;
+export const MEMORY_SLOT_MAX = MAX_SAFE_SLOT;
 export const PRESET_NAME_MAX = 11;
 
 /** A preset with the keys PlugManager's readPresetSettings reads. */

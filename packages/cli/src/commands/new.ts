@@ -9,7 +9,7 @@ const usage = `usage: opz new <name> --kind synth|drum|fx [--zoon|--community] [
 
 Start an engine from the SDK template of its kind: <name>.c, plug.json, presets.json, tests/*.scn (and their golden
 hashes), README.md. Picks the next free plug id and memory slot of its range: the 5 KB class, then 10 KB when it is
-full, and records the slot in the range's table. Refuses teenage engineering's engine names and slots, slots above 89,
+full, and records the slot in the range's table. Refuses teenage engineering's engine names and slots, slots above 90,
 and names, slots and ids either range already has.
 
   zoon's      engines/<name>/, plug ids from 62900, slots top down (dev/sdk/memory-slots.md, engines/README.md).

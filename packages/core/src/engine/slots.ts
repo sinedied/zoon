@@ -14,7 +14,7 @@ export interface SlotWindow {
   classKb: SlotClassKb;
 }
 
-/** The OS's three slot classes. The 5 KB formula continues past 89 (one byte: 0–255), which is not proven safe. */
+/** The OS's three slot classes. The 5 KB formula continues past 90 (one byte: 0–255), which is not proven safe. */
 export const SLOT_CLASSES: ReadonlyArray<{ first: number; last: number; base: number; size: number; kb: SlotClassKb }> =
   [
     { first: 0, last: 7, base: 0x81b00000, size: 0xc800, kb: 50 },
@@ -22,11 +22,14 @@ export const SLOT_CLASSES: ReadonlyArray<{ first: number; last: number; base: nu
     { first: 58, last: 255, base: 0x81be1000, size: 0x1400, kb: 5 },
   ];
 
-/** Slots above this one have never run an engine on hardware: never allocate them. */
-export const MAX_SAFE_SLOT = 89;
+/**
+ * Slots above this one have never run an engine on hardware: never allocate them. Slot 90 was proven with `slot_probe`
+ * (H-16, 2026-12-19): it boots, runs and stays intact through a long session and restarts.
+ */
+export const MAX_SAFE_SLOT = 90;
 
 /**
- * The identity every test engine shares (dev/engines/test/README.md). It alone may take an unproven slot (90–255), to
+ * The identity every test engine shares (dev/engines/test/README.md). It alone may take an unproven slot (91–255), to
  * test one on hardware (H-16): never another engine, never a release.
  */
 export const PROBE_IDENTITY = { name: "host_probe", plugId: 62901 } as const;
@@ -99,7 +102,7 @@ export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
 export const COMMUNITY_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
   50: [],
   10: [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43],
-  5: [63, 64, 65, 67, 69, 71],
+  5: [63, 64, 65, 67, 69, 71, 90],
 };
 
 /** Which repository allocates an engine's slot and plug id: zoon's (its private engines too) or the community's. */
@@ -134,7 +137,7 @@ export function slotWindow(slot: number): SlotWindow {
   return { slot, base: c.base + (slot - c.first) * c.size, size: c.size, classKb: c.kb };
 }
 
-/** The slot (0–89) whose window holds every [address, length] range, preferring one whose base is the lowest address. */
+/** The slot (0–90) whose window holds every [address, length] range, preferring one whose base is the lowest address. */
 export function inferSlot(ranges: ReadonlyArray<readonly [number, number]>): number | null {
   if (ranges.length === 0) return null;
   const lo = Math.min(...ranges.map(([a]) => a));
