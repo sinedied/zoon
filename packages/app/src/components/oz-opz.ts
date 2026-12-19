@@ -139,7 +139,8 @@ const mark = (x: number, y: number, m: Mark) =>
  * the above applies: `lights` holds the 53 LEDs' colours in the OS's order (null: unlit, blinking is the caller's), every
  * key is live by its OS id (`os-key` {id, down}, a right click `os-latch` {id}), the top edge's four prints included,
  * `down` draws the keys held and `latched` the keys latched, and the encoders turn relatively (`os-turn` {index,
- * delta}: drag, wheel, arrows) with no readouts.
+ * delta}: drag, wheel, arrows). Given `dials` (the page the OS's dials are on), each encoder turns to its knob's
+ * value and shows it and its name under it, kept readable when the drawing is scaled down.
  */
 export class OzOpz extends LitElement {
   static properties = {
@@ -201,6 +202,9 @@ export class OzOpz extends LitElement {
   #osPointers = new Map<number, number>();
   #osTurn: { pointerId: number; index: number; y: number } | null = null;
   #osAngles = [0, 0, 0, 0];
+  /** The drawing's rendered width over its viewBox's: below 1 when scaled down. */
+  #scale = 1;
+  #resize: ResizeObserver | null = null;
   #holds = new Map<number, HoldKey>();
   #gestures = [0, 1, 2, 3].map(
     (i) =>
@@ -491,6 +495,11 @@ export class OzOpz extends LitElement {
       .enc.os:focus-visible .well {
         stroke: var(--focus);
       }
+      .value.os {
+        font-family: var(--font);
+        font-stretch: 87.5%;
+        font-weight: 600;
+      }
     `,
   ];
 
@@ -527,12 +536,25 @@ export class OzOpz extends LitElement {
     super.connectedCallback();
     addEventListener("pointerup", this.#release);
     addEventListener("pointercancel", this.#release);
+    // the emulator's readouts keep a readable size when the drawing is scaled down
+    if (typeof ResizeObserver !== "undefined") {
+      this.#resize = new ResizeObserver(([e]) => {
+        const k = (e?.contentRect.width ?? DEVICE_W) / DEVICE_W;
+        if (k > 0 && Math.abs(k - this.#scale) > 0.02) {
+          this.#scale = k;
+          if (this.os) this.requestUpdate();
+        }
+      });
+      this.#resize.observe(this);
+    }
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     removeEventListener("pointerup", this.#release);
     removeEventListener("pointercancel", this.#release);
+    this.#resize?.disconnect();
+    this.#resize = null;
   }
 
   #fire(name: string, detail: unknown): void {
@@ -847,15 +869,44 @@ export class OzOpz extends LitElement {
     this.#fire("os-turn", { index, delta });
   }
 
+  /**
+   * An OS-mode readout: the value (or the knob's name) as wide as its encoder's column at most, squeezed to fit rather
+   * than spilling into the next one.
+   */
+  #fit(text: string, size: number, em: number) {
+    const room = 2 * COL - 10;
+    return text.length * size * em > room ? room : nothing;
+  }
+
   #osEncoder(i: number) {
+    const d = this.dials[i];
+    // scaled down (a narrow window), the well shrinks and lifts so two readable lines fit under it
+    const small = this.#scale < 0.65;
+    const cy = small ? 46 : WELL_Y;
+    const r = small ? 36 : WELL_R;
     const cx = encoderX(i);
-    const cy = WELL_Y;
     const colour = ENCODER_COLOURS[i]!;
     const left = (ENCODER_COL + 2 * i) * COL;
-    const angle = this.#osAngles[i] ?? 0;
-    const [ax, ay] = polar(cx, cy, WELL_R - 10, angle);
-    const [bx, by] = polar(cx, cy, WELL_R - 10, angle + 180);
-    return svg`<g class="enc os" tabindex="0" role="slider" aria-label=${`${colour} encoder`}
+    const angle = d ? (d.inert ? 0 : knobAngle(BYTE_RANGE, d.value)) : (this.#osAngles[i] ?? 0);
+    const [ax, ay] = polar(cx, cy, r - 10, angle);
+    const [bx, by] = polar(cx, cy, r - 10, angle + 180);
+    const fv = Math.max(15, 11 / this.#scale);
+    const fl = Math.max(13, 10 / this.#scale);
+    const vy = cy + r + 4 + fv * 0.82;
+    const ly = vy + fl * 1.08;
+    const readouts = d
+      ? svg`${
+          d.inert
+            ? nothing
+            : svg`<text class="value os" x=${cx} y=${vy} style=${`font-size: ${fv}px`} text-anchor="middle"
+            textLength=${this.#fit(d.display, fv, 0.52)} lengthAdjust="spacingAndGlyphs">${d.display}</text>`
+        }
+          <text class=${`print${d.inert ? " dim" : ""}`} x=${cx} y=${d.inert ? vy : ly} style=${`font-size: ${fl}px`} text-anchor="middle"
+            textLength=${this.#fit(d.label, fl, 0.46)} lengthAdjust="spacingAndGlyphs">${d.label}</text>`
+      : nothing;
+    return svg`<g class=${`enc os${d?.inert ? " inert" : ""}`} tabindex="0" role="slider"
+        aria-label=${d ? `${colour} encoder: ${d.label}` : `${colour} encoder`}
+        aria-valuetext=${d && !d.inert ? d.display : nothing}
         @pointerdown=${(e: PointerEvent) => {
           if (e.button > 0) return;
           e.preventDefault();
@@ -875,19 +926,21 @@ export class OzOpz extends LitElement {
           this.#osTurnBy(i, e.deltaY < 0 ? 1 : -1);
         }}
         @keydown=${(e: KeyboardEvent) => {
-          const d =
+          const step =
             e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -1 : 0;
-          if (!d) return;
+          if (!step) return;
           e.preventDefault();
           e.stopPropagation();
-          this.#osTurnBy(i, d);
+          this.#osTurnBy(i, step);
         }}>
       <rect class="hit" x=${left} y="0" width=${2 * COL} height=${BAND_H} />
-      <circle class="well" cx=${cx} cy=${cy} r=${WELL_R} />
-      <path class="rim" d=${arcPath(cx, cy, WELL_R - 5.5, -135, 135)} />
+      <circle class="well" cx=${cx} cy=${cy} r=${r} />
+      <path class="rim" d=${arcPath(cx, cy, r - 5.5, -135, 135)} />
+      ${d && !d.inert ? svg`<path class=${`arc ${colour}`} d=${arcPath(cx, cy, r - 5.5, d.bipolar ? 0 : -135, angle)} />` : nothing}
       <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
-      <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
-      <path class="socket" d=${crossPath(cx, cy, 8, 4.6, angle)} />
+      <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r=${small ? 11.5 : 13.5} />
+      <path class="socket" d=${crossPath(cx, cy, small ? 7 : 8, small ? 4 : 4.6, angle)} />
+      ${readouts}
       ${light(left + 11, BAND_H - 11, 2.4, this.lights[OS_LED_ENCODER + i])}
     </g>`;
   }

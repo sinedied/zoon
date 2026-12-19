@@ -58,4 +58,27 @@ describe("oz-opz, the emulator's mode", () => {
     ]);
     expect(el.shadowRoot!.querySelector(".value")).toBeNull();
   });
+
+  it("shows the knobs the OS's dials are on: each value and name, a knob with no job dimmed", async () => {
+    const dial = (label: string, value: number, display: string, inert = false) => ({
+      label,
+      value,
+      display,
+      bipolar: false,
+      reset: 0,
+      inert,
+    });
+    const { el, find } = await device({
+      dials: [
+        dial("detune", 126, "−2"),
+        dial("mix", 64, "25 %"),
+        dial("filter", 255, "lp 1.25 kHz"),
+        dial("reso", 0, "", true),
+      ],
+    });
+    const texts = [...el.shadowRoot!.querySelectorAll(".enc text")].map((t) => t.textContent);
+    expect(texts).toEqual(["−2", "detune", "25 %", "mix", "lp 1.25 kHz", "filter", "reso"]);
+    expect(find("green encoder: detune").getAttribute("aria-valuetext")).toBe("−2");
+    expect(find("red encoder: reso").querySelector(".print.dim")).not.toBeNull();
+  });
 });
