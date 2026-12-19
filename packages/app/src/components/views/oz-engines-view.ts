@@ -97,6 +97,10 @@ export class OzEnginesView extends LitElement {
         align-items: center;
         gap: var(--s3) var(--s5);
       }
+      /* centred on the title's lowercase letters, a little under its line box's centre */
+      .head .switch {
+        translate: 0 3px;
+      }
       .lede {
         max-width: 62ch;
         color: var(--ink-2);
