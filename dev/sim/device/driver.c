@@ -60,6 +60,10 @@ typedef struct BenchCase {
 
 #include "bench.h"
 
+#ifndef SOAK_DEEP /* 0: opz crashcheck --soak without --deep, sampled tears and no output hash */
+#define SOAK_DEEP 1
+#endif
+
 /* ---- simulator I/O: libgloss system calls (EXCPT 0, P0 = number, R0 -> argument block) ----------------------- */
 
 static int sim_syscall(int nr, uint32_t *args)
@@ -460,9 +464,14 @@ static uint32_t s_ro_sum, s_scratch_max;
 static const uint32_t k_saved[8] = { 0x0bad0004u, 0x0bad0005u, 0x0bad0006u, 0x0bad0007u,
                                      0x0bad0013u, 0x0bad0014u, 0x0bad0015u, 0x0bad00ffu };
 
+/* Word stores where it can: the soak wipes whole FX pools. Volatile, so GCC doesn't turn it into a memset call. */
 static void zero(void *p, uint32_t n)
 {
     volatile uint8_t *b = p;
+    while (n && ((uint32_t)b & 3)) *b++ = 0, n--;
+    volatile uint32_t *w = (volatile uint32_t *)b;
+    for (; n >= 4; n -= 4) *w++ = 0;
+    b = (volatile uint8_t *)w;
     while (n--) *b++ = 0;
 }
 
@@ -644,9 +653,22 @@ static uint8_t triangle(int b, int period)
 /* ---- renders on half-written states ------------------------------------------------------------------------------
  * The OS starts a voice before it calls onNoteOn from a task, and the audio interrupt can render it in between. After
  * a case's first note-on (and a retrigger at its end), render runs on mixes of the state before and after onNoteOn:
- * the changed words as a prefix, a suffix, all but one and only one. */
+ * the changed words as a prefix, a suffix, all but one and only one. The soak renders every mix with --deep
+ * (SOAK_DEEP), else TORN_SAMPLES of them at random, drawn from a generator of their own so its events stay the same. */
+
+#define TORN_SAMPLES 4
 
 static uint32_t s_before[STATE_WORDS];
+static uint32_t s_trng = 1;
+
+static uint32_t trnd(void)   /* xorshift32, seeded from the soak's case */
+{
+    uint32_t x = s_trng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return s_trng = x;
+}
 
 __attribute__((noinline)) static void torn_render(const BenchCase *c)
 {
@@ -665,6 +687,25 @@ __attribute__((noinline)) static void torn_render(const BenchCase *c)
          (uint32_t)&s_env[TORN].e, TORN, 0);
 }
 
+/* Mix `mode` (a prefix, a suffix, all but one, only one) at changed word k, rendered. */
+static void torn_mix(const BenchCase *c, const uint32_t *after, const int *idx, int n, int mode, int k)
+{
+    uint32_t *st = s_state[TORN];
+    for (int i = 0; i < STATE_WORDS; i++) st[i] = mode == 2 ? after[i] : s_before[i];
+    for (int j = 0; j < n; j++) {
+        int use_after;
+        switch (mode) {
+        case 0: use_after = j <= k; break;
+        case 1: use_after = j >= k; break;
+        case 2: use_after = j != k; break;
+        default: use_after = j == k; break;
+        }
+        st[idx[j]] = use_after ? after[idx[j]] : s_before[idx[j]];
+    }
+    paint(&st[STATE_WORDS], GUARD_WORDS, PAINT);
+    torn_render(c);
+}
+
 __attribute__((noinline)) static void torn_states(const BenchCase *c, const uint32_t *after, int phase)
 {
     int idx[STATE_WORDS], n = 0;
@@ -675,22 +716,13 @@ __attribute__((noinline)) static void torn_states(const BenchCase *c, const uint
     kv("phase", (uint64_t)phase);
     kv("words", (uint64_t)n);
     line_end();
-    for (int mode = 0; mode < 4; mode++)
-        for (int k = 0; k < n; k++) {
-            uint32_t *st = s_state[TORN];
-            for (int i = 0; i < STATE_WORDS; i++) st[i] = mode == 2 ? after[i] : s_before[i];
-            for (int j = 0; j < n; j++) {
-                int use_after;
-                switch (mode) {   /* a prefix, a suffix, all but one, only one */
-                case 0: use_after = j <= k; break;
-                case 1: use_after = j >= k; break;
-                case 2: use_after = j != k; break;
-                default: use_after = j == k; break;
-                }
-                st[idx[j]] = use_after ? after[idx[j]] : s_before[idx[j]];
-            }
-            paint(&st[STATE_WORDS], GUARD_WORDS, PAINT);
-            torn_render(c);
+    if (phase != 2 || SOAK_DEEP)
+        for (int mode = 0; mode < 4; mode++)
+            for (int k = 0; k < n; k++) torn_mix(c, after, idx, n, mode, k);
+    else
+        for (int q = 0; n && q < TORN_SAMPLES; q++) {
+            uint32_t r = trnd();
+            torn_mix(c, after, idx, n, (int)(r & 3), (int)(((uint64_t)(r >> 2) * (uint32_t)n) >> 30));
         }
     put("U");
     line_end();
@@ -699,7 +731,8 @@ __attribute__((noinline)) static void torn_states(const BenchCase *c, const uint
 /* ---- one case --------------------------------------------------------------------------------------------------- */
 
 /* FNV-1a over every rendered block's output (outside the timed calls): two builds of an engine that agree on every
- * case's hash render the same bits, e.g. its inline asm against a copy with the asm turned off. */
+ * case's hash render the same bits, e.g. its inline asm against a copy with the asm turned off. The soak hashes only
+ * with --deep (SOAK_DEEP): opz crashcheck doesn't read it. */
 static uint32_t s_out_hash;
 
 static void hash_out(void)
@@ -917,10 +950,10 @@ __attribute__((noinline)) static void run_case(int idx, const BenchCase *c)
  * random voices (a busy one fades first, as the OS's steal: the note starts once it is idle, from a task before the
  * next block or from inside the faded voice's render, before the other voices'; one in 64 on another plug's leftovers,
  * init first), note-offs (some doubled), glides without a note-on and pitch words up to 0xB66E2BE5 with any slope; one note-on in eight also
- * renders the half-written states. Instruments play on one track or several (their voices share the engine's
- * statics, as on the OP-Z). Effects: notes and the OS's re-sends, the bend, a loud or silent input, plug re-selects
- * and pool wipes. Every check of a case runs on every call; a "P" line every 256 blocks tells where a hang stopped,
- * the "S" line the costliest call and block. */
+ * renders TORN_SAMPLES of its half-written states (every one with --deep). Instruments play on one track or several
+ * (their voices share the engine's statics, as on the OP-Z). Effects: notes and the OS's re-sends, the bend, a loud
+ * or silent input, plug re-selects and pool wipes. Every check of a case runs on every call; a "P" line every 256
+ * blocks tells where a hang stopped, the "S" line the costliest call and block. */
 
 static uint32_t s_rng = 1;
 
@@ -1038,6 +1071,8 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
     s_rng = c->soak_seed * 2654435761u ^ 0x9e3779b9u;
     if (!s_rng) s_rng = 1;
     for (int i = 0; i < 8; i++) rnd();
+    s_trng = c->soak_seed * 2246822519u ^ 0x2545f491u;
+    if (!s_trng) s_trng = 1;
     seq_reset((int)(c->soak_seed % 3));
     s_master = ENGINE_IS_FX && c->track == OPZ_TRACK_MASTER;
     if (ENGINE_IS_FX) {
@@ -1216,7 +1251,7 @@ __attribute__((noinline)) static void run_soak(int idx, const BenchCase *c)
             }
         }
         if (nact) {
-            hash_out();
+            if (SOAK_DEEP) hash_out();
             active_blocks++;
             stat_add(&block, total);
             if (total > bmax) bmax = total, bblock = (uint32_t)b, bvoices = nact;

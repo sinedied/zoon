@@ -47,6 +47,9 @@ describe("exit codes", () => {
     expect(await newCommand.run(["fuzz"])).toBe(2);
     expect(await newCommand.run(["fuzz", "--kind", "fx", "--bogus"])).toBe(2);
     expect(await verify.run(["/nonexistent.engine"])).toBe(2);
+    const synth = join(paths().templates, "synth");
+    expect(await crashcheck.run([synth, "--slot", "58", "--deep"])).toBe(2);
+    expect(out.join("\n")).toMatch(/--seed, --jobs and --deep go with --soak/);
   });
 
   it("keeps an engine without its doc, icon and released status row out of the catalog", async () => {

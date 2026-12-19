@@ -201,6 +201,7 @@ export function benchHeader(
   torn: boolean,
   lay: Layout,
   dump = false,
+  deep = true,
 ): string {
   const ranges = (rs: ReadonlyArray<readonly [number, number]>) =>
     (rs.length ? rs : [[window.base, 0] as const]).map(([a, n]) => `{ ${u32(a)}, ${u32(n)} }`).join(", ");
@@ -211,6 +212,7 @@ export function benchHeader(
     `#define STATE_LIMIT ${isFx ? 200 : 280}`,
     `#define BENCH_TORN ${torn ? 1 : 0}`,
     `#define BENCH_DUMP ${dump ? 1 : 0}`,
+    `#define SOAK_DEEP ${deep ? 1 : 0}`,
     `#define TAIL_START ${u32(lay.tail[0])}`,
     `#define TAIL_WORDS ${u32(Math.floor(lay.tail[1] / 4))}`,
     `static const BenchRange bench_fills[] = { ${ranges(lay.fills)} };`,
@@ -330,6 +332,8 @@ interface BenchOptions {
   defines?: readonly string[];
   /** Return each case's output (CaseResult.audio): BENCH_DUMP in the driver. */
   dump?: boolean;
+  /** false: a soak case renders 4 half-written states of a torn note-on, not all, and hashes no output (SOAK_DEEP). */
+  deep?: boolean;
 }
 
 /** Build the engine and the driver, run the cases in bfin-elf-run. */
@@ -429,7 +433,10 @@ function runImage(
 /** Write the driver's generated sources for these cases into `work` and build it. */
 function buildDriver(img: Image, work: string, tc: Toolchain, cases: readonly BenchCase[], opts: BenchOptions): string {
   const { window, isFx, lay } = img;
-  writeFileSync(join(work, "bench.h"), benchHeader(window, isFx, cases, !!opts.torn, lay, !!opts.dump));
+  writeFileSync(
+    join(work, "bench.h"),
+    benchHeader(window, isFx, cases, !!opts.torn, lay, !!opts.dump, opts.deep ?? true),
+  );
   const bytes = Array.from(lay.image, (v) => `0x${v.toString(16).padStart(2, "0")}`);
   writeFileSync(
     join(work, "image.c"),
@@ -646,6 +653,8 @@ export interface SoakOptions {
   stallMs?: number;
   /** Called as each case ends, in the order they end. */
   onCase?: (index: number, run: BenchRun) => void;
+  /** Every half-written state of each tear and the output hash (crashcheck --deep), not a sample of them. */
+  deep?: boolean;
 }
 
 /** A soak run: every case's run merged, and every crash (a soak goes on past one). */
@@ -686,9 +695,10 @@ export async function runSoak(
     while (next < cases.length) {
       const i = next++;
       const t = Date.now();
-      const driver = buildDriver(img, work, tc, [cases[i]!], { torn: true });
+      const bo = { torn: true, deep: !!opts.deep };
+      const driver = buildDriver(img, work, tc, [cases[i]!], bo);
       const r = await runWatched(tc.run, simArgs(driver), opts.stallMs ?? 120_000);
-      runs[i] = interpret(img, work, tc, [cases[i]!], r, { torn: true }, t);
+      runs[i] = interpret(img, work, tc, [cases[i]!], r, bo, t);
       opts.onCase?.(i, runs[i]);
     }
   };

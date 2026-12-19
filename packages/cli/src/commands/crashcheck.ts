@@ -11,8 +11,8 @@ import { STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.t
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz crashcheck <engine-dir> [--full | --soak BLOCKS [--seed S] [--jobs N]] [--define NAME[=V]]...
-                       [--static-only] [--slot N] [--toolchain DIR] [--json]
+const usage = `usage: opz crashcheck <engine-dir> [--full | --soak BLOCKS [--seed S] [--jobs N] [--deep]]
+                       [--define NAME[=V]]... [--static-only] [--slot N] [--toolchain DIR] [--json]
 
 Look for what crashes or silently corrupts an OP-Z, on the engine's device build. An exception inside an engine
 reboots the OP-Z; a write outside its own memory, or a register the OS relies on left changed, corrupts it.
@@ -37,11 +37,14 @@ cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words ou
                     LFO words, note-ons and steals on random voices, note-offs, glides, extreme pitch; effects: notes,
                     re-sends, bend, loud and silent input, plug re-selects, pool wipes), every check on every call.
                     Cases of ${SOAK_CASE_BLOCKS} blocks, case i on seed S + i: instruments on one of their tracks or
-                    all at once (sharing the engine's statics), effects on one. Reports the costliest render and block
+                    all at once (sharing the engine's statics), effects on one. One note-on in eight is also rendered
+                    on 4 of its half-written states, picked at random. Reports the costliest render and block
                     with what to replay; a case that prints nothing for 2 minutes is stopped as a hang (an endless
                     loop: what freezes an OP-Z)
   --seed S          the soak's first seed (default 1): --soak B --seed S replays the first B blocks of seed S's case
   --jobs N          soak cases run at once (default: half the cores)
+  --deep            the soak renders every half-written state of those note-ons, not 4: slower (ph3 by 40%), the
+                    same events, to confirm a freeze or a crash on a seed's replay
   --define NAME[=V] build the engine with -D NAME[=V] (a diagnostic build)
   --static-only     skip the simulator
   --slot N          link for another slot than plug.json's (SDK templates have none)
@@ -66,6 +69,7 @@ export default {
           soak: { type: "string" },
           seed: { type: "string" },
           jobs: { type: "string" },
+          deep: { type: "boolean" },
           define: { type: "string", multiple: true },
         },
         1,
@@ -80,8 +84,10 @@ export default {
         throw new UsageError("--soak needs a number of blocks");
       if (soakBlocks !== null && (values.full || values["static-only"]))
         throw new UsageError("--soak replaces --full's cases and needs the simulator");
-      if (soakBlocks === null && (values.seed !== undefined || values.jobs !== undefined))
-        throw new UsageError("--seed and --jobs go with --soak");
+      if (soakBlocks === null && (values.seed !== undefined || values.jobs !== undefined || values.deep))
+        throw new UsageError("--seed, --jobs and --deep go with --soak");
+      const deep = !!values.deep;
+      const replayDeep = deep ? " --deep" : "";
       const seed = values.seed === undefined ? 1 : Number(values.seed);
       if (!Number.isInteger(seed) || seed < 1 || seed + Math.ceil((soakBlocks ?? 0) / SOAK_CASE_BLOCKS) > 2 ** 32)
         throw new UsageError("--seed must be a whole number from 1");
@@ -136,10 +142,10 @@ export default {
         };
         if (soakBlocks !== null && !values.json)
           console.log(
-            `${e.name}: soaking ${soakBlocks} blocks in ${allCases.length} case(s), seeds ${seed}-${seed + allCases.length - 1}, ${Math.min(jobs, allCases.length)} at a time`,
+            `${e.name}: soaking ${soakBlocks} blocks${deep ? " (deep)" : ""} in ${allCases.length} case(s), seeds ${seed}-${seed + allCases.length - 1}, ${Math.min(jobs, allCases.length)} at a time`,
           );
         const soaked =
-          soakBlocks === null ? null : await runSoak(e, tc, allCases, { jobs, slot, defines, onCase: progress });
+          soakBlocks === null ? null : await runSoak(e, tc, allCases, { jobs, slot, defines, deep, onCase: progress });
         const r = soaked ?? runBench(e, tc, allCases, { torn: true, slot, defines });
         usedSlot = r.build.slot;
         crashes = soaked ? soaked.crashes : r.crash ? [r.crash] : [];
@@ -166,7 +172,7 @@ export default {
             detail:
               `${c.message}${c.block === undefined ? "" : ` (after block ${c.block})`}: on the device this ${hang ? "freezes" : "reboots"} the OP-Z` +
               (c.seed
-                ? `; replay: opz crashcheck ${rel(e.dir)} --soak ${(c.block ?? 0) + 256} --seed ${c.seed} --jobs 1`
+                ? `; replay: opz crashcheck ${rel(e.dir)} --soak ${(c.block ?? 0) + 256} --seed ${c.seed} --jobs 1${replayDeep}`
                 : ""),
           });
         }
@@ -209,7 +215,7 @@ export default {
               callbacks,
               findings,
               crash,
-              ...(soak ? { soak: { blocks: soakBlocks, seed, jobs, ...soak, crashes } } : {}),
+              ...(soak ? { soak: { blocks: soakBlocks, seed, jobs, deep, ...soak, crashes } } : {}),
             },
             null,
             2,
@@ -227,7 +233,7 @@ export default {
           const r = soak.render;
           console.log(
             `  costliest render: ${r.cycles} cycles, ${(r.cycles / 64).toFixed(1)} cycles/sample (seed ${r.seed}, block ${r.block}, ` +
-              `voice ${r.voice}${e.kind === "fx" ? "" : ` on track ${r.track}`}); replay: --soak ${r.block + 1} --seed ${r.seed} --jobs 1`,
+              `voice ${r.voice}${e.kind === "fx" ? "" : ` on track ${r.track}`}); replay: --soak ${r.block + 1} --seed ${r.seed} --jobs 1${replayDeep}`,
           );
           console.log(`    its parameter bytes: ${r.params.map((w) => (w >>> 23) & 255).join(" ")}`);
           const b = soak.block!;
