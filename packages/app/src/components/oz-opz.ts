@@ -3,9 +3,13 @@ import { BLACK_KEYS, blackAfter, keyNote, keyVelocity, noteName, WHITE_KEYS } fr
 import {
   BAND_H,
   COL,
+  COLUMNS,
   colX,
   DEVICE_H,
+  DEVICE_W,
+  ENCODER_COL,
   ENCODER_COLOURS,
+  encoderX,
   type Layout,
   layoutEncoderX,
   layoutFor,
@@ -74,6 +78,32 @@ const BAND_MARKS = [
 ];
 
 /**
+ * The emulator mode's ids (`os`): OS 1.2.45's key ids and its LED buffer's order. The 16 step keys are 0–15, the 14
+ * white keys 16–29 (F3…E5) and the 10 black keys 30–39 (1…0), as keys and as LEDs. The top edge's four keys have no
+ * LED: LEDs 40–43 are the encoders'.
+ */
+const OS_KEY = {
+  project: 40,
+  mixer: 41,
+  tempo: 42,
+  screen: 43,
+  shift: 44,
+  plus: 45,
+  minus: 46,
+  stop: 47,
+  record: 48,
+  play: 49,
+  track: 50,
+} as const;
+const OS_BAND_KEYS = [OS_KEY.project, OS_KEY.mixer, OS_KEY.tempo, OS_KEY.screen] as const;
+const OS_BAND_NAMES = ["project", "mixer", "tempo", "screen"] as const;
+const OS_LED_ENCODER = 40;
+const OS_LED_MIC = 51;
+const OS_LED_POWER = 52;
+/** The encoder's line turns this much a detent (the device's encoders are endless: the angle only answers the hand). */
+const OS_DETENT_DEG = 360 / 32;
+
+/**
  * An LED: unlit, a dark dot; lit in `colour`, a glow around a brighter core with a small highlight, so every colour
  * (the purple and orange pages too) reads on the dark body.
  */
@@ -104,6 +134,12 @@ const mark = (x: number, y: number, m: Mark) =>
  * `trackHeld`, `shiftHeld`, `playing` and `steps` (each step's LED colour); `keyLeds` light the white keys' LEDs;
  * `marks` lights − and + instead of the octave; `source` draws the lead/loop switch left of the encoders (`source`
  * {kind}).
+ *
+ * The emulator's mode (`os`, the firmware emulator's Web UI) draws the whole device as the OS drives it, and none of
+ * the above applies: `lights` holds the 53 LEDs' colours in the OS's order (null: unlit, blinking is the caller's), every
+ * key is live by its OS id (`os-key` {id, down}, a right click `os-latch` {id}), the top edge's four prints included,
+ * `down` draws the keys held and `latched` the keys latched, and the encoders turn relatively (`os-turn` {index,
+ * delta}: drag, wheel, arrows) with no readouts.
  */
 export class OzOpz extends LitElement {
   static properties = {
@@ -124,6 +160,10 @@ export class OzOpz extends LitElement {
     marks: { attribute: false },
     source: {},
     pressed: { state: true },
+    os: { type: Boolean },
+    lights: { attribute: false },
+    down: { attribute: false },
+    latched: { attribute: false },
   };
   declare dials: DialView[];
   declare held: number[];
@@ -147,8 +187,20 @@ export class OzOpz extends LitElement {
   declare source: SourceKind;
   /** The octave key (−1, 1) or stop (2) pressed: lit while held. */
   declare pressed: number;
+  /** The emulator's mode: the device as the OS drives it. */
+  declare os: boolean;
+  /** The OS's 53 LEDs (a CSS colour, null when unlit). */
+  declare lights: ReadonlyArray<string | null>;
+  /** OS key ids held. */
+  declare down: readonly number[];
+  /** OS key ids latched (held until released by a second right click). */
+  declare latched: readonly number[];
 
   #pointers = new Map<number, number>();
+  /** The emulator's mode: the OS key each pointer holds, the encoder a pointer turns and the lines' angles. */
+  #osPointers = new Map<number, number>();
+  #osTurn: { pointerId: number; index: number; y: number } | null = null;
+  #osAngles = [0, 0, 0, 0];
   #holds = new Map<number, HoldKey>();
   #gestures = [0, 1, 2, 3].map(
     (i) =>
@@ -403,6 +455,42 @@ export class OzOpz extends LitElement {
         stroke: var(--focus);
         stroke-width: 3;
       }
+      /* the emulator's mode */
+      .key.os {
+        cursor: pointer;
+      }
+      .key.os.down circle.cap {
+        fill: #5e5f63;
+      }
+      .key.os.black.down circle.cap {
+        fill: #2c2d30;
+      }
+      .key.os.latched circle.cap {
+        stroke: var(--lit);
+        stroke-width: 2.5;
+      }
+      .band-key {
+        cursor: pointer;
+      }
+      .band-key .frame {
+        fill: transparent;
+        stroke: transparent;
+        stroke-width: 1.5;
+      }
+      .band-key.down .mark,
+      .band-key.latched .mark {
+        stroke: var(--lit);
+      }
+      .band-key.down .mark .dot,
+      .band-key.latched .mark .dot {
+        fill: var(--lit);
+      }
+      .band-key.latched .frame {
+        stroke: var(--lit);
+      }
+      .enc.os:focus-visible .well {
+        stroke: var(--focus);
+      }
     `,
   ];
 
@@ -425,6 +513,10 @@ export class OzOpz extends LitElement {
     this.marks = null;
     this.source = "";
     this.pressed = 0;
+    this.os = false;
+    this.lights = [];
+    this.down = [];
+    this.latched = [];
   }
 
   get #layout(): Layout {
@@ -573,6 +665,12 @@ export class OzOpz extends LitElement {
   }
 
   #release = (e: PointerEvent) => {
+    const osKey = this.#osPointers.get(e.pointerId);
+    if (osKey !== undefined) {
+      this.#osPointers.delete(e.pointerId);
+      this.#fire("os-key", { id: osKey, down: false });
+    }
+    if (this.#osTurn?.pointerId === e.pointerId) this.#osTurn = null;
     this.pressed = 0;
     const hold = this.#holds.get(e.pointerId);
     if (hold) {
@@ -714,7 +812,155 @@ export class OzOpz extends LitElement {
     });
   }
 
+  /* ---- the emulator's mode ---------------------------------------------------------------------------------- */
+
+  #osKeyDown(e: PointerEvent, id: number): void {
+    e.preventDefault();
+    if (e.button === 2) {
+      this.#fire("os-latch", { id });
+      return;
+    }
+    if (e.button > 0) return;
+    this.#osPointers.set(e.pointerId, id);
+    this.#fire("os-key", { id, down: true });
+  }
+
+  #osClass(id: number): string {
+    return `${this.down.includes(id) ? " down" : ""}${this.latched.includes(id) ? " latched" : ""}`;
+  }
+
+  /** A round key by its OS id: its cap, its LED (`led`: the OS LED id) and what is printed on it. */
+  #osKey(id: number, x: number, y: number, label: string, print: unknown, led: number | null, kind = "") {
+    return svg`<g class=${`key off os${kind ? ` ${kind}` : ""}${this.#osClass(id)}`} role="button" tabindex="-1"
+        aria-label=${label} aria-pressed=${this.down.includes(id) || this.latched.includes(id) ? "true" : "false"}
+        @pointerdown=${(e: PointerEvent) => this.#osKeyDown(e, id)}>
+      <circle class="hit" cx=${x} cy=${y} r=${KEY_R + 6} />
+      <circle class="cap" cx=${x} cy=${y} r=${KEY_R} />
+      ${led === null ? nothing : light(x, y, 2.6, this.lights[led])}${print}
+    </g>`;
+  }
+
+  #osTurnBy(index: number, delta: number): void {
+    if (!delta) return;
+    this.#osAngles[index] = (this.#osAngles[index] ?? 0) + delta * OS_DETENT_DEG;
+    this.requestUpdate();
+    this.#fire("os-turn", { index, delta });
+  }
+
+  #osEncoder(i: number) {
+    const cx = encoderX(i);
+    const cy = WELL_Y;
+    const colour = ENCODER_COLOURS[i]!;
+    const left = (ENCODER_COL + 2 * i) * COL;
+    const angle = this.#osAngles[i] ?? 0;
+    const [ax, ay] = polar(cx, cy, WELL_R - 10, angle);
+    const [bx, by] = polar(cx, cy, WELL_R - 10, angle + 180);
+    return svg`<g class="enc os" tabindex="0" role="slider" aria-label=${`${colour} encoder`}
+        @pointerdown=${(e: PointerEvent) => {
+          if (e.button > 0) return;
+          e.preventDefault();
+          (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+          this.#osTurn = { pointerId: e.pointerId, index: i, y: e.clientY };
+        }}
+        @pointermove=${(e: PointerEvent) => {
+          const t = this.#osTurn;
+          if (!t || t.pointerId !== e.pointerId) return;
+          const steps = Math.trunc((t.y - e.clientY) / 4);
+          if (!steps) return;
+          t.y -= steps * 4;
+          this.#osTurnBy(i, steps);
+        }}
+        @wheel=${(e: WheelEvent) => {
+          e.preventDefault();
+          this.#osTurnBy(i, e.deltaY < 0 ? 1 : -1);
+        }}
+        @keydown=${(e: KeyboardEvent) => {
+          const d =
+            e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -1 : 0;
+          if (!d) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.#osTurnBy(i, d);
+        }}>
+      <rect class="hit" x=${left} y="0" width=${2 * COL} height=${BAND_H} />
+      <circle class="well" cx=${cx} cy=${cy} r=${WELL_R} />
+      <path class="rim" d=${arcPath(cx, cy, WELL_R - 5.5, -135, 135)} />
+      <line class=${`line ${colour}`} x1=${ax} y1=${ay} x2=${bx} y2=${by} />
+      <circle class=${`hub ${colour}`} cx=${cx} cy=${cy} r="13.5" />
+      <path class="socket" d=${crossPath(cx, cy, 8, 4.6, angle)} />
+      ${light(left + 11, BAND_H - 11, 2.4, this.lights[OS_LED_ENCODER + i])}
+    </g>`;
+  }
+
+  /** The top band: the speaker, the mic and power LEDs, the four keys printed on its edge, the encoders. */
+  #osBand() {
+    const dots = [];
+    for (let row = 0; row < 2; row++) {
+      for (let k = 0; k < 4; k++)
+        dots.push(svg`<circle class="grille" cx=${104 + k * 11} cy=${60 + row * 11} r="2.2" />`);
+    }
+    const band = OS_BAND_KEYS.map((id, i) => {
+      const x = colX(i + 1);
+      return svg`<g class=${`band-key${this.#osClass(id)}`} role="button" tabindex="-1" aria-label=${OS_BAND_NAMES[i]}
+          @pointerdown=${(e: PointerEvent) => this.#osKeyDown(e, id)}>
+        <rect class="frame" x=${x - 16} y="6" width="32" height="26" rx="6" />
+        <g class="mark band" transform=${`translate(${x} 0)`}>${BAND_MARKS[i]}</g>
+      </g>`;
+    });
+    // the mic and power LEDs sit beside the speaker, drawn only while lit (unlit, they would read as grille holes)
+    const mic = this.lights[OS_LED_MIC];
+    const power = this.lights[OS_LED_POWER];
+    return svg`${band}${dots}
+      ${mic ? svg`<g aria-label="mic LED" role="img">${light(80, 60, 2.2, mic)}</g>` : nothing}
+      ${power ? svg`<g aria-label="power LED" role="img">${light(80, 71, 2.2, power)}</g>` : nothing}
+      ${[0, 1, 2, 3].map((i) => svg`<line class="seam" x1=${(ENCODER_COL + 2 * i) * COL} y1="0" x2=${(ENCODER_COL + 2 * i) * COL} y2=${BAND_H} />`)}
+      ${[0, 1, 2, 3].map((i) => this.#osEncoder(i))}`;
+  }
+
+  #osRender() {
+    const top = BAND_H;
+    const seams = Array.from(
+      { length: COLUMNS - 1 },
+      (_, k) => svg`<line class="seam" x1=${(k + 1) * COL} y1=${top} x2=${(k + 1) * COL} y2=${DEVICE_H} />`,
+    );
+    const steps = Array.from({ length: STEP_KEYS }, (_, i) =>
+      this.#osKey(i, colX(i + 1), ROW_Y[0], `step ${i + 1}`, nothing, i),
+    );
+    const left = [
+      this.#osKey(OS_KEY.track, colX(0), ROW_Y[0], "track", mark(colX(0), ROW_Y[0], "track"), OS_KEY.track),
+      this.#osKey(OS_KEY.record, colX(0), ROW_Y[1], "record", mark(colX(0), ROW_Y[1], "record"), OS_KEY.record),
+      this.#osKey(OS_KEY.play, colX(1), ROW_Y[1], "play", mark(colX(1), ROW_Y[1], "play"), OS_KEY.play),
+      this.#osKey(OS_KEY.stop, colX(2), ROW_Y[1], "stop", mark(colX(2), ROW_Y[1], "stop"), OS_KEY.stop),
+      this.#osKey(OS_KEY.minus, colX(0), ROW_Y[2], "minus", mark(colX(0), ROW_Y[2], "minus"), OS_KEY.minus),
+      this.#osKey(OS_KEY.plus, colX(1), ROW_Y[2], "plus", mark(colX(1), ROW_Y[2], "plus"), OS_KEY.plus),
+      this.#osKey(OS_KEY.shift, colX(2), ROW_Y[2], "shift", mark(colX(2), ROW_Y[2], "shift"), OS_KEY.shift),
+    ];
+    const whites = WHITE_KEYS.map((index, k) =>
+      this.#osKey(16 + k, colX(WHITE_COL + k), ROW_Y[2], `key ${noteName(keyNote(index, 0))}`, nothing, 16 + k),
+    );
+    const blacks = BLACK_KEYS.map((index, n) => {
+      const x = (WHITE_COL + blackAfter(index) + 1) * COL;
+      const digit = (n + 1) % 10;
+      return this.#osKey(
+        30 + n,
+        x,
+        ROW_Y[1],
+        `black key ${digit}`,
+        svg`<text x=${x} y=${ROW_Y[1] + 5.5} text-anchor="middle">${digit}</text>`,
+        30 + n,
+        "black",
+      );
+    });
+    return html`<svg viewBox=${`0 0 ${DEVICE_W} ${DEVICE_H}`} role="group" aria-label="OP-Z"
+        @contextmenu=${(e: Event) => e.preventDefault()}>
+      <rect class="body" x="0.75" y="0.75" width=${DEVICE_W - 1.5} height=${DEVICE_H - 1.5} />
+      <line class="seam" x1="0" y1=${BAND_H} x2=${DEVICE_W} y2=${BAND_H} />
+      ${seams} ${this.#osBand()} ${steps} ${left} ${whites} ${blacks}
+    </svg>`;
+  }
+
   render() {
+    if (this.os) return this.#osRender();
     const l = this.#layout;
     const top = (ROW_Y[0] + ROW_Y[1]) / 2;
     const seams = Array.from({ length: l.columns - 1 }, (_, k) =>

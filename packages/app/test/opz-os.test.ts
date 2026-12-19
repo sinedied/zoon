@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it } from "vitest";
+import "../src/components/oz-opz.ts";
+import type { OzOpz } from "../src/components/oz-opz.ts";
+
+async function device(props: Partial<OzOpz>) {
+  const el = document.createElement("oz-opz");
+  Object.assign(el, { os: true, ...props });
+  const events: Array<[string, unknown]> = [];
+  for (const name of ["os-key", "os-latch", "os-turn"]) {
+    el.addEventListener(name, (e) => events.push([name, (e as CustomEvent).detail]));
+  }
+  document.body.append(el);
+  await el.updateComplete;
+  const find = (label: string) => el.shadowRoot!.querySelector<SVGElement>(`[aria-label="${label}"]`)!;
+  return { el, events, find };
+}
+
+const press = (target: Element, type: string, button = 0) =>
+  target.dispatchEvent(new PointerEvent(type, { pointerId: 1, button, clientY: 100, bubbles: true, cancelable: true }));
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("oz-opz, the emulator's mode", () => {
+  it("sends every key by its OS id, the top edge's included, and a right click latches", async () => {
+    const { events, find } = await device({});
+    press(find("black key 3"), "pointerdown");
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+    press(find("project"), "pointerdown", 2);
+    press(find("key C4"), "pointerdown");
+    expect(events).toEqual([
+      ["os-key", { id: 32, down: true }],
+      ["os-key", { id: 32, down: false }],
+      ["os-latch", { id: 40 }],
+      ["os-key", { id: 20, down: true }],
+    ]);
+  });
+
+  it("lights each key from the OS's LED buffer and draws what is held or latched", async () => {
+    const lights = Array<string | null>(53).fill(null);
+    lights[49] = "rgb(255, 0, 0)";
+    const { find } = await device({ lights, down: [50], latched: [44] });
+    expect(find("play").querySelector(".light")?.getAttribute("style")).toContain("rgb(255, 0, 0)");
+    expect(find("stop").querySelector(".light")).toBeNull();
+    expect(find("track").classList.contains("down")).toBe(true);
+    expect(find("shift").classList.contains("latched")).toBe(true);
+  });
+
+  it("turns the encoders relatively, with no readout", async () => {
+    const { el, events, find } = await device({});
+    const enc = find("blue encoder");
+    enc.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true, cancelable: true }));
+    enc.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(events).toEqual([
+      ["os-turn", { index: 1, delta: 1 }],
+      ["os-turn", { index: 1, delta: -1 }],
+    ]);
+    expect(el.shadowRoot!.querySelector(".value")).toBeNull();
+  });
+});
