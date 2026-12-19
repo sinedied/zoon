@@ -78,9 +78,10 @@ export class OzPlayer extends LitElement {
           animation: none;
         }
       }
+      /* one baseline for the name, the kind and the hint or message; the name's line sets the bar's height */
       header {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         gap: var(--s3);
         min-height: 36px;
         padding: 0 var(--s1) 0 var(--s3);
@@ -90,6 +91,7 @@ export class OzPlayer extends LitElement {
       header strong {
         font-stretch: 87.5%;
         font-size: var(--text-md);
+        line-height: 36px;
       }
       .kind,
       .hint {
@@ -112,12 +114,15 @@ export class OzPlayer extends LitElement {
         flex: 1;
         min-width: 0;
         display: flex;
-        align-items: center;
+        align-items: baseline;
         gap: var(--s2);
         font-size: var(--text-sm);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      .message .dot {
+        align-self: center;
       }
       kbd {
         font-family: var(--font-data);
@@ -133,6 +138,7 @@ export class OzPlayer extends LitElement {
         }
       }
       .close {
+        align-self: center;
         min-height: 32px;
         min-width: 32px;
         padding: 0;
