@@ -62,6 +62,10 @@ export interface Ws {
   ws_contract_host(): number;
   /** Every voice freed and the chain's tails cleared (modules built before it lack it). */
   ws_panic?(): void;
+  /** Before ws_setup: room for the instrument tracks' sample pack, `frames` of 16-bit mono at 44.1 kHz (a pointer, 0
+   * none); its frames after the 6 s cap. Modules built before it lack them. */
+  ws_sample_data?(frames: number): number;
+  ws_sample_frames?(): number;
   /** The instrument tracks marked for tape (bit n = track n) and the ducker an effect on tape left (Q31). */
   ws_tape_mask?(mask: number): void;
   ws_tape_ducker?(): number;
@@ -187,6 +191,9 @@ export interface SetupOptions {
   tapeSteps?: readonly number[];
   /** An effect under test with a synth linked in (opz wasm --source): the synth's track (4–7) and its bytes. */
   source?: { track: number; params: readonly number[] };
+  /** The sample pack the instrument tracks' getSample serves (16-bit mono at 44.1 kHz, cut at 6 s), as opzsim's
+   * `sample file`; absent: none. */
+  sample?: Int16Array;
   print?: (text: string) => void;
 }
 
@@ -223,6 +230,10 @@ export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: Setu
     new Uint8Array(ws.memory.buffer, ptr, 18).set(b);
     return ptr;
   };
+  if (opts.sample?.length && ws.ws_sample_data) {
+    const ptr = ws.ws_sample_data(opts.sample.length);
+    new Int16Array(ws.memory.buffer, ptr, ws.ws_sample_frames!()).set(opts.sample.subarray(0, ws.ws_sample_frames!()));
+  }
   if (opts.source) {
     const sp = bytes18(opts.source.params);
     const sc = ws.ws_source(opts.source.track, sp);

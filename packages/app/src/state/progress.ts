@@ -40,7 +40,7 @@ export function settingsStage(phase: "read-settings" | "verify" = "read-settings
 }
 
 /** One push of files: progress is the bytes of the whole push. */
-export function sendStage(phase: "install" | "packs" | "write", weight: number, file?: string): Stage {
+export function sendStage(phase: "install" | "packs" | "samples" | "write", weight: number, file?: string): Stage {
   return {
     weight,
     match: (p) => p.phase === phase && (file === undefined || p.file === file || p.file === ""),

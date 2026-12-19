@@ -1,8 +1,9 @@
 import type { CatalogEntry } from "@zoon/core";
 import { css, html, LitElement } from "lit";
+import { addProbeSample, probeEntry, probeSample, removeProbeSample } from "../../flows/engine-samples.ts";
 import { TRACK_LABELS } from "../../flows/restore.ts";
 import { outdatedOnDevice, pendingUpdates, type SlotTarget } from "../../flows/sounds.ts";
-import { formatDate } from "../../services/files.ts";
+import { formatDate, pickFiles } from "../../services/files.ts";
 import { app } from "../../state/app.ts";
 import { currentSlots, firmwareNote, slotOptions, writeBlock } from "../../state/slots.ts";
 import { StoreController } from "../../state/store.ts";
@@ -10,6 +11,9 @@ import { base } from "../../styles/shared.ts";
 import "../oz-backups-sheet.ts";
 import "../oz-slot-keys.ts";
 import "../oz-slot-picker.ts";
+
+/** What the probe's sample may be made from (oz-sample-list's sound files, without zip). */
+const SOUND_FILES = "audio/*,.aif,.aiff,.aifc,.wav,.mp3,.flac,.ogg,.m4a";
 
 const GROUPS: Array<{ name: string; tracks: number[] }> = [
   { name: "drums", tracks: [0, 1, 2, 3] },
@@ -234,6 +238,17 @@ export class OzDeviceView extends LitElement {
         font-size: var(--text-sm);
       }
 
+      /* ── engine samples (dev only) ── */
+      .dev {
+        display: grid;
+        gap: var(--s3);
+        padding-top: var(--s5);
+        border-top: 1px solid var(--rule-strong);
+      }
+      .dev .act {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+      }
     `,
   ];
 
@@ -472,9 +487,42 @@ export class OzDeviceView extends LitElement {
     </section>`;
   }
 
+  /** Dev only: the probe identity's sample (dev/engines/test/sample_probe/README.md). */
+  #engineSamples() {
+    if (!import.meta.env.DEV) return null;
+    const s = this.#state.value;
+    const on = s.connection.status === "on";
+    const running = s.job?.status === "running";
+    const entry = probeEntry(this.#catalog);
+    const plug = on ? probeSample(app) : undefined;
+    const add = async () => {
+      const [file] = await pickFiles(SOUND_FILES, false);
+      if (file) await addProbeSample(app, file);
+    };
+    return html`<section class="dev" aria-labelledby="dev-samples">
+      <h2 id="dev-samples">engine samples <span class="label">dev</span></h2>
+      <p class="note">
+        ${
+          entry
+            ? html`A sound file as sample plug 62999 on the installed <code>host_probe</code> (sample_probe v${entry.manifest.plug.version}), then placed from a synth slot.
+              ${on ? (plug ? html`Now: <code>${plug.samples}</code>.` : "None on the OP-Z.") : null}`
+            : html`Build <code>dev/engines/test/sample_probe</code> to give the probe a sample.`
+        }
+      </p>
+      <div class="act">
+        <button class="btn small" ?disabled=${!on || !entry || running || !!plug} @click=${add}>
+          add to host_probe
+        </button>
+        <button class="btn small" ?disabled=${!on || running || !plug} @click=${() => removeProbeSample(app)}>
+          remove
+        </button>
+      </div>
+    </section>`;
+  }
+
   render() {
     return html`<h1 class="visually-hidden">device</h1>
-      ${this.#backup()} ${this.#slots()}
+      ${this.#backup()} ${this.#slots()} ${this.#engineSamples()}
       <oz-backups-sheet .open=${this.backupsOpen} @close=${() => (this.backupsOpen = false)}></oz-backups-sheet>`;
   }
 }

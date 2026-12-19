@@ -134,6 +134,27 @@ describe("slot options", () => {
     expect(lead).toContain("cuckoo pawn");
     expect(lead).not.toContain("CuckooC_open");
   });
+
+  it("offers the samples zoon gave an engine on synth tracks, under the engine's and the pack's names", () => {
+    const current = live()!;
+    const sample = {
+      id: 62999,
+      engine: "engines/host_probe.engine",
+      samples: "samplepacks/hello-1a2b3c.aif",
+      flags: 0,
+      version: 1,
+    };
+    current.plugs = { ...current.plugs!, plugs: [...current.plugs!.plugs, sample] };
+    expect(slotOptions(5, 3, current, catalog).sounds).toContainEqual({
+      plugId: 62999,
+      name: "host_probe hello-1a2b3c",
+      type: "sample",
+      origin: "other",
+    });
+    for (const track of [0, 8, 10]) {
+      expect(slotOptions(track, 6, current, catalog).sounds.map((s) => s.plugId)).not.toContain(62999);
+    }
+  });
 });
 
 describe("current slots", () => {

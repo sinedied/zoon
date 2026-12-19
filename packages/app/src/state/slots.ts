@@ -11,6 +11,7 @@ import {
   isHiddenTePack,
   isUserSample,
   isZoonPlugId,
+  isZoonSamplePlug,
   lockedSlot,
   outdatedEngines,
   type PlugsFile,
@@ -168,8 +169,8 @@ export function slotOptions(
 
 /**
  * TE's engines (one per engine) and kits (one per file) that may go in the slot, each kit on the drum track it is made
- * for, but for the packs TE's app hides too. The tape and master plugs
- * stay in their slot 1, your own samples where they are; zoon engines come from the catalog.
+ * for, but for the packs TE's app hides too, and the samples zoon gave its engines (sample plugs). The tape and master
+ * plugs stay in their slot 1, your own samples where they are, zoon engines come from the catalog.
  */
 function deviceSounds(
   track: number,
@@ -184,7 +185,9 @@ function deviceSounds(
   const picked = new Map<string, DevicePlug>();
   for (const p of plugs.plugs) {
     const te = teSound(p.engine);
-    if (!te || te.kind === "tape" || te.kind === "master" || isUserSample(p) || isZoonPlugId(p.id)) continue;
+    const zoonSample = isZoonSamplePlug(p);
+    if (!zoonSample && (!te || te.kind === "tape" || te.kind === "master" || isUserSample(p) || isZoonPlugId(p.id)))
+      continue;
     if (isHiddenTePack(p.samples)) continue;
     if (plugSlotProblem(p, track, slot) !== null || (here && key(here) === key(p))) continue;
     const other = picked.get(key(p));
