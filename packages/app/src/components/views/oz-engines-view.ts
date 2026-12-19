@@ -89,11 +89,11 @@ export class OzEnginesView extends LitElement {
       h1 {
         font-size: var(--text-3xl);
       }
+      /* the title, then the community switch beside it */
       .head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        justify-content: space-between;
         gap: var(--s3) var(--s5);
       }
       .lede {
