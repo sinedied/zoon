@@ -208,20 +208,11 @@ describe("verifyEngine", () => {
     expect(verifyEngine(bytes, { slot: 58 }).errors.join()).toMatch(/no export table/);
   });
 
-  it("refuses teenage engineering's slots and slots above 90", () => {
+  it("refuses teenage engineering's slots, takes every other slot up to 255", () => {
     expect(verifyEngine(packElf(makeEngineElf({ slot: 61 })), { slot: 61 }).errors.join()).toMatch(/delay/);
-    expect(verifyEngine(packElf(makeEngineElf({ slot: 87 })), { slot: 87 }).errors).toEqual([]);
-    expect(verifyEngine(packElf(makeEngineElf({ slot: 90 })), { slot: 90 }).errors).toEqual([]);
-    expect(verifyEngine(packElf(makeEngineElf({ slot: 91 })), { slot: 91 }).errors.join()).toMatch(/not proven safe/);
-  });
-
-  it("lets only the probe identity into an unproven slot", () => {
-    const bytes = packElf(makeEngineElf({ slot: 91 }));
-    expect(verifyEngine(bytes, { slot: 91, probe: true }).errors).toEqual([]);
-    const probe = { memoryslot: 91, kind: "synth" as const, name: "host_probe", plug: { id: 62901 } };
-    expect(verifyEngine(bytes, probe as Parameters<typeof verifyEngine>[1]).errors).toEqual([]);
-    const other = { ...probe, name: "fuzz" };
-    expect(verifyEngine(bytes, other as Parameters<typeof verifyEngine>[1]).errors.join()).toMatch(/not proven safe/);
+    for (const slot of [87, 90, 91, 255])
+      expect(verifyEngine(packElf(makeEngineElf({ slot })), { slot }).errors).toEqual([]);
+    expect(verifyEngine(packElf(makeEngineElf({ slot: 255 }))).slot).toBe(255);
   });
 
   it("reports a truncated stream", () => {

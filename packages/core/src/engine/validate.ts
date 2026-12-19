@@ -18,7 +18,7 @@ import {
   TWEAK_NAME_RE,
 } from "./manifest.ts";
 import { engineNameProblem } from "./names.ts";
-import { isProbeIdentity, slotProblem } from "./slots.ts";
+import { slotProblem } from "./slots.ts";
 
 export interface Validation {
   errors: string[];
@@ -88,7 +88,7 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   else if (m.summary.length > 120) warnings.push("summary: longer than 120 characters");
   if (!Number.isInteger(m.memoryslot)) errors.push("memoryslot: must be an integer");
   else {
-    const p = slotProblem(m.memoryslot as number, { probe: !opts.release && isProbeIdentity(m) });
+    const p = slotProblem(m.memoryslot as number);
     if (p) errors.push(`memoryslot: ${p}`);
   }
   if (!isInt(m.engine_version, 1, 127)) errors.push("engine_version: an integer 1–127 (one byte on the device)");

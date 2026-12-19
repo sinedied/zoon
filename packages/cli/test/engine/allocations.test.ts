@@ -77,12 +77,14 @@ describe("picking", () => {
     expect(pickSlot(tenKb, 10, "zap")).toBe(8);
   });
 
-  it("refuses TE, used and unproven slots", () => {
+  it("refuses TE, used, aliasing and the other range's slots", () => {
     const used = new Map([[87, "fuzz"]]);
     expect(slotRefusal(87, used)).toMatch(/taken by fuzz/);
     expect(slotRefusal(61, used)).toMatch(/teenage engineering/);
     expect(slotRefusal(84, used)).toBeNull();
-    expect(slotRefusal(95, used)).toMatch(/not proven safe/);
+    expect(slotRefusal(95, used)).toMatch(/the community's/);
+    expect(slotRefusal(255, used, undefined, "community")).toBeNull();
+    expect(slotRefusal(256, used)).toMatch(/aliases slot 0/);
     expect(slotRefusal(0, used)).toMatch(/never use it/);
     expect(slotRefusal(25, used)).toBeNull();
   });

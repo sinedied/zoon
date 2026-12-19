@@ -8,8 +8,7 @@ Every engine is linked for one fixed address window, chosen by its `memoryslot`,
 |---|---|---|---|
 | 0–7 | 50 KB | `0x81B00000 + n × 0xC800` | `0xC800` |
 | 8–57 | 10 KB | `0x81B64000 + (n − 8) × 0x2800` | `0x2800` |
-| 58–90 | 5 KB | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
-| 91–255 | 5 KB, same formula | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
+| 58–255 | 5 KB | `0x81BE1000 + (n − 58) × 0x1400` | `0x1400` |
 
 The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and keeps the slot in one byte [code]: 256 and up wrap round to 0–255, and a definition without `memoryslot` lands in slot 0. `FUN_800fb556` has three branches (below 8, below 58, the rest) and no upper bound, so every slot 58–255 is a 5 KB window. The boot loader (`FUN_800fff1c`) passes it the byte at definition `+0x29`, and the LDR parser (`FUN_8002ac00`) refuses any block below the window's start or past its end (`0x8002acbc`, "Bad address %08x-%08x (%08x-%08x)") [code, OS 1.2.45]: an engine can't spill into the next slot. Everything of an engine (export table, code, constants, data, `.bss`) must fit its window. `opz build` prints how much it uses.
 
@@ -22,7 +21,7 @@ The OS picks the window from the definition's `memoryslot` (`FUN_800fb556`) and 
 | Owner | Slots |
 |---|---|
 | teenage engineering | 4 `ep` · 9 `tapetwo`, 10 `sampleplayergain`, 13 `fm003b`, 16 `saw013a`, 18 `organ`, 27 `analoga` · 59 `chord`, 60 `chorus`, 61 `delay`, 62 `digital`, 66 `reverb`, 68 `synthsampler`, 70 `volt`, 77 `electric`, 78 `dist`, 79 `crush`, 82 `ministringshort`, 83 `cluster`, 88 `chorus2`, 89 `fdnreverb` |
-| nobody | 0 (where a definition without a slot lands), 91–255 (not proven safe on hardware: hardware test H-16, Q-16, only the probe identity may take one for it), 256 and up (alias 0–255) |
+| nobody | 0 (where a definition without a slot lands), 256 and up (alias 0–255) |
 
 ## TE's unreleased engines
 
@@ -52,7 +51,7 @@ Every proven slot not owned by teenage engineering, allocated top down in each c
 | 10 KB | 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 26, 25, 24, 23, 22, 21, 20, 19, 15, 14, 12, 11, 8, 17 | 28 |
 | 50 KB | 7, 6, 5, 3, 2, 1 | 6 |
 
-With the community's 23, that is 69 engine windows. Slot 90 is proven [2026-12-19]: [`slot_probe`](../engines/test/slot_probe/README.md) booted and played there, its canary over the whole window intact through a long session and restarts (H-16). Slots 91–255 (165 more 5 KB windows) open only after a hardware test proves them: until then only the probe identity may take one, to test it (`isProbeIdentity` in `slots.ts`), never in a release. Aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
+With the community's 188, that is 234 engine windows. Every slot is proven: TE's engines run in 0–89, and [`slot_probe`](../engines/test/slot_probe/README.md) booted and played in slots 90 and 255, its canaries intact through long sessions, heavy patterns and restarts, one of them over all of 91–254 (H-16, 2026-12-18 and 2026-12-19). Aim new engines at 5 KB or 10 KB, and keep 50 KB for engines that need big tables.
 
 ## Community range
 
@@ -60,7 +59,7 @@ The engines of [zoon-community](https://github.com/sinedied/zoon-community), all
 
 | Class | Slots, in allocation order | Count |
 |---|---|---|
-| 5 KB | 63, 64, 65, 67, 69, 71, 90 | 7 |
+| 5 KB | 63, 64, 65, 67, 69, 71, 90–255 | 172 |
 | 10 KB | 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43 | 16 |
 | 50 KB | none | 0 |
 

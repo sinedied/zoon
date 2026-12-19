@@ -61,11 +61,12 @@ describe("opz new", () => {
     expect(readAllocations(root)).toHaveLength(2);
   });
 
-  it("refuses taken, teenage engineering and unproven slots", () => {
+  it("refuses taken, teenage engineering, aliasing and the community's slots", () => {
     expect(() => planScaffold({ name: "x1", kind: "fx", slot: 87 }, root)).toThrow(/taken by bass_one/);
     expect(() => planScaffold({ name: "x1", kind: "fx", slot: 61 }, root)).toThrow(/teenage engineering/);
     expect(planScaffold({ name: "x1", kind: "fx", slot: 84 }, root)).toMatchObject({ slot: 84 });
-    expect(() => planScaffold({ name: "x1", kind: "fx", slot: 92 }, root)).toThrow(/not proven safe/);
+    expect(() => planScaffold({ name: "x1", kind: "fx", slot: 92 }, root)).toThrow(/the community's/);
+    expect(() => planScaffold({ name: "x1", kind: "fx", slot: 256 }, root)).toThrow(/aliases slot 0/);
     expect(() => planScaffold({ name: "x1", kind: "fx", slot: 25, size: 5 }, root)).toThrow(/10 KB class/);
   });
 

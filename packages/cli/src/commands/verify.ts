@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineKind, isProbeIdentity, verifyEngine } from "@zoon/core";
+import { type EngineKind, verifyEngine } from "@zoon/core";
 import type { Command } from "../command.ts";
 import { formatReport } from "../engine/device.ts";
 import { loadEngine, rel } from "../engine/engine-dir.ts";
@@ -10,8 +10,8 @@ const usage = `usage: opz verify <file.engine|engine-dir> [--slot N] [--kind syn
 
 Check a built .engine the way the OP-Z OS loader does before it is installed: every header's 0xAD marker and
 checksum, every block inside the slot window, the export table at the slot base with initModule, init, onNoteOn,
-onNoteOff and render (instruments) or renderFX (effects), plus zoon's slot rules (never a teenage engineering or
-unproven slot, never above 90). An engine folder means its build/<name>.engine, checked against plug.json's slot and
+onNoteOff and render (instruments) or renderFX (effects), plus zoon's slot rules (never a teenage engineering slot,
+never slot 0). An engine folder means its build/<name>.engine, checked against plug.json's slot and
 kind.
 
   --slot N    the slot to check against (default: plug.json's, or inferred from the load addresses)
@@ -36,7 +36,6 @@ export default {
       let file = target;
       let slot = values.slot === undefined ? undefined : Number(values.slot);
       let kind = values.kind as EngineKind | undefined;
-      let probe = false;
       if (slot !== undefined && !Number.isInteger(slot)) throw new UsageError("--slot must be a number");
       if (kind !== undefined && !["synth", "drum", "fx"].includes(kind))
         throw new UsageError("--kind is synth, drum or fx");
@@ -49,9 +48,8 @@ export default {
         }
         slot ??= e.template ? undefined : e.manifest.memoryslot;
         kind ??= e.kind;
-        probe = isProbeIdentity(e.manifest);
       }
-      const report = verifyEngine(new Uint8Array(readFileSync(file)), { slot, kind, probe });
+      const report = verifyEngine(new Uint8Array(readFileSync(file)), { slot, kind });
       if (values.json) {
         console.log(
           JSON.stringify({ file: rel(file), ...report, blocks: report.blocks.map(({ payload, ...b }) => b) }, null, 2),

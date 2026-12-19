@@ -14,7 +14,7 @@ export interface SlotWindow {
   classKb: SlotClassKb;
 }
 
-/** The OS's three slot classes. The 5 KB formula continues past 90 (one byte: 0–255), which is not proven safe. */
+/** The OS's three slot classes. The 5 KB class runs to 255 (the slot is one byte). */
 export const SLOT_CLASSES: ReadonlyArray<{ first: number; last: number; base: number; size: number; kb: SlotClassKb }> =
   [
     { first: 0, last: 7, base: 0x81b00000, size: 0xc800, kb: 50 },
@@ -23,21 +23,10 @@ export const SLOT_CLASSES: ReadonlyArray<{ first: number; last: number; base: nu
   ];
 
 /**
- * Slots above this one have never run an engine on hardware: never allocate them. Slot 90 was proven with `slot_probe`
- * (H-16, 2026-12-19): it boots, runs and stays intact through a long session and restarts.
+ * Every slot up to this one is proven on hardware: 0–89 by TE's engines, 90–255 by `slot_probe` (H-16, 2026-12-19):
+ * it booted and ran in slots 90 and 255, and nothing wrote into 91–254 through long sessions and restarts.
  */
-export const MAX_SAFE_SLOT = 90;
-
-/**
- * The identity every test engine shares (dev/engines/test/README.md). It alone may take an unproven slot (91–255), to
- * test one on hardware (H-16): never another engine, never a release.
- */
-export const PROBE_IDENTITY = { name: "host_probe", plugId: 62901 } as const;
-
-/** Whether a manifest (or anything with its name and plug id) is the probe identity. */
-export function isProbeIdentity(m: { name?: unknown; plug?: { id?: unknown } | null }): boolean {
-  return m.name === PROBE_IDENTITY.name && m.plug?.id === PROBE_IDENTITY.plugId;
-}
+export const MAX_SAFE_SLOT = 255;
 
 /** Slots taken by teenage engineering's engines (by device file name). Never use them. */
 export const TE_SLOTS: Readonly<Record<number, string>> = {
@@ -102,7 +91,7 @@ export const ZOON_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
 export const COMMUNITY_SLOTS: Readonly<Record<SlotClassKb, readonly number[]>> = {
   50: [],
   10: [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43],
-  5: [63, 64, 65, 67, 69, 71, 90],
+  5: [63, 64, 65, 67, 69, 71, ...Array.from({ length: 166 }, (_, i) => 90 + i)],
 };
 
 /** Which repository allocates an engine's slot and plug id: zoon's (its private engines too) or the community's. */
@@ -137,7 +126,7 @@ export function slotWindow(slot: number): SlotWindow {
   return { slot, base: c.base + (slot - c.first) * c.size, size: c.size, classKb: c.kb };
 }
 
-/** The slot (0–90) whose window holds every [address, length] range, preferring one whose base is the lowest address. */
+/** The slot (0–255) whose window holds every [address, length] range, preferring one whose base is the lowest address. */
 export function inferSlot(ranges: ReadonlyArray<readonly [number, number]>): number | null {
   if (ranges.length === 0) return null;
   const lo = Math.min(...ranges.map(([a]) => a));
@@ -155,14 +144,11 @@ export function inferSlot(ranges: ReadonlyArray<readonly [number, number]>): num
 
 /**
  * Why zoon must not put an engine in this slot, or null when the slot is one zoon may use. Only safety rules
- * (TE, unproven or aliasing slots, slot 0); the allocation table decides which zoon engine owns it. `probe`: the
- * engine is the probe identity (isProbeIdentity), the only one an unproven slot is open to.
+ * (TE or aliasing slots, slot 0); the allocation table decides which zoon engine owns it.
  */
-export function slotProblem(slot: number, options: { probe?: boolean } = {}): string | null {
+export function slotProblem(slot: number): string | null {
   if (!Number.isInteger(slot) || slot < 0) return `memory slot ${slot} is not a slot number`;
-  if (slot > 255) return `memory slot ${slot} aliases slot ${slot % 256} on the device (one byte)`;
-  if (slot > MAX_SAFE_SLOT && !options.probe)
-    return `memory slot ${slot} is above ${MAX_SAFE_SLOT}: not proven safe on hardware`;
+  if (slot > MAX_SAFE_SLOT) return `memory slot ${slot} aliases slot ${slot % 256} on the device (one byte)`;
   if (slot === 0) return "memory slot 0 is where a definition without a memory slot lands: never use it";
   const te = TE_SLOTS[slot];
   if (te) return `memory slot ${slot} is used by teenage engineering's ${te} engine`;

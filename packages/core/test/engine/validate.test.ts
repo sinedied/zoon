@@ -4,7 +4,6 @@ import {
   type EngineManifest,
   engineNameProblem,
   inferSlot,
-  isProbeIdentity,
   slotClassOf,
   slotProblem,
   slotRange,
@@ -57,7 +56,7 @@ describe("memory slots", () => {
     expect(inferSlot([[0x1000, 4]])).toBeNull();
   });
 
-  it("keeps zoon's range clear of teenage engineering and unproven slots", () => {
+  it("keeps zoon's range clear of teenage engineering's slots", () => {
     for (const range of [ZOON_SLOTS, COMMUNITY_SLOTS]) {
       for (const [kb, slots] of Object.entries(range)) {
         for (const s of slots) {
@@ -67,15 +66,16 @@ describe("memory slots", () => {
         }
       }
     }
-    // every slot 1-90 is TE's, zoon's or the community's, never both of the last two
-    for (let s = 1; s <= 90; s++) expect(Boolean(TE_SLOTS[s]) || ZOON_RANGE_SLOTS.has(s)).toBe(true);
+    // every slot 1-255 is TE's, zoon's or the community's, never both of the last two
+    for (let s = 1; s <= 255; s++) expect(Boolean(TE_SLOTS[s]) || ZOON_RANGE_SLOTS.has(s)).toBe(true);
     const zoon = Object.values(ZOON_SLOTS).flat();
     expect(
       Object.values(COMMUNITY_SLOTS)
         .flat()
         .filter((s) => zoon.includes(s)),
     ).toEqual([]);
-    expect([slotRange(28), slotRange(63), slotRange(57), slotRange(4)]).toEqual([
+    expect([slotRange(28), slotRange(63), slotRange(255), slotRange(57), slotRange(4)]).toEqual([
+      "community",
       "community",
       "community",
       "zoon",
@@ -88,22 +88,9 @@ describe("memory slots", () => {
     expect(slotProblem(61)).toMatch(/teenage engineering's delay/);
     expect(slotProblem(57)).toBeNull();
     expect(slotProblem(90)).toBeNull();
-    expect(slotProblem(91)).toMatch(/not proven safe/);
+    expect(slotProblem(255)).toBeNull();
     expect(slotProblem(256)).toMatch(/aliases slot 0/);
     expect(slotProblem(58)).toBeNull();
-  });
-
-  it("opens the unproven slots to the probe identity only, never in a release", () => {
-    expect(slotProblem(91, { probe: true })).toBeNull();
-    expect(slotProblem(255, { probe: true })).toBeNull();
-    expect(slotProblem(256, { probe: true })).toMatch(/aliases slot 0/);
-    expect(slotProblem(61, { probe: true })).toMatch(/teenage engineering's delay/);
-    const probe = manifest({ name: "host_probe", kind: "synth", memoryslot: 91 }, { id: 62901, trackmask: 0xf0 });
-    expect(isProbeIdentity(probe)).toBe(true);
-    expect(validateManifest(probe).errors).toEqual([]);
-    expect(validateManifest(probe, { release: true }).errors.join()).toMatch(/memoryslot: .*not proven safe/);
-    expect(validateManifest(manifest({ memoryslot: 91 })).errors.join()).toMatch(/memoryslot: .*not proven safe/);
-    expect(validateManifest({ ...probe, plug: { ...probe.plug, id: 62902 } }).errors.join()).toMatch(/not proven/);
   });
 });
 
