@@ -1,4 +1,6 @@
-# Blackfin toolchain
+# Toolchains
+
+The Blackfin toolchain builds an engine for the OP-Z, [wasi-sdk](#webassembly) its WebAssembly module for the lab and the engines page's player.
 
 `setup.sh` builds the GNU cross toolchain that turns an engine into an OP-Z binary, and the instruction-set simulator that `opz crashcheck` and `opz cycles` run it in. Everything else in the dev kit (the host simulator, `opz sim`, `golden`, `check` without the device step) works without it. `build`, `crashcheck` and `cycles` exit with code 3 and point here when it is missing.
 
@@ -24,3 +26,15 @@ Three patches to the GDB 18.1 simulator are applied by the script: the first two
 - Calling convention, GCC's matching TE's engines [proven, Q-01]: arguments 1–3 in R0–R2, the rest on the stack (`SP+0x0C`…), the result in R0, R4–R7, P3–P5 and FP callee-saved, C symbols prefixed with `_` (the OS finds functions by the export table's strings, so that does not matter).
 - TE's engines use the Blackfin+ 32×32 multiply (`Rd = Ra * Rb (T)`), which GCC doesn't emit and the GNU simulator doesn't run. A simulator patched for it gave −7…35 % cycles on engines built to use it [num], never run on a device (Q-47): zoon's builds don't use it.
 - In `bfin-elf-run` a program exits and writes through the libgloss system calls (`EXCPT 0`, `P0` = the call: 1 exit, 5 write), and `CYCLES` counts only while `SYSCFG.CCEN` is set: `dev/sim/device/crt0.S` does both. The simulator counts one cycle per instruction, plus fixed extra cycles for branches, jumps, multi-register pushes and pops, LINK and 32-bit multiplies ([dev/sim/README.md § The device bench](../sim/README.md#the-device-bench)).
+
+## WebAssembly
+
+`wasi-sdk.sh` installs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) (clang, wasm-ld, the WASI sysroot and compiler-rt in one release) from its GitHub release, checked against the SHA-256 at the top of the script, which pins the version for everyone: zoon's and zoon-community's CI run it and cache the result by its hash.
+
+```bash
+dev/toolchain/wasi-sdk.sh          # into ~/opt/wasi-sdk (macOS arm64 and x86_64, Linux x86_64 and arm64)
+dev/toolchain/wasi-sdk.sh --help   # --prefix DIR
+```
+
+`dev/sim/Makefile` uses it from `$OPZ_WASI_SDK`, then `~/opt/wasi-sdk`, before Homebrew's LLVM ([sim/README.md § Building](../sim/README.md#building)). It is the reference for the committed `dist/<name>.wasm`: with debug sections stripped at link time, its macOS and Linux releases build the same module, byte for byte, which `opz community verify` checks a community engine's against. Raising the version is one edit of the script, then `opz wasm <engine> --dist` for every engine.
+

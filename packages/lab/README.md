@@ -6,7 +6,7 @@ The engine lab: play and tune an OP-Z engine in the browser before it meets an O
 npm run lab            # http://localhost:5192
 ```
 
-`?engine=<name>` opens it on `engines/<name>`, else on the engine played last. The port is strict: a second `npm run lab` fails, so open the running one. It needs the WebAssembly toolchain once (macOS: `brew install llvm lld wasi-libc wasi-runtimes`, [dev/sim](../../dev/sim/README.md)). Without it the page says what to install.
+`?engine=<name>` opens it on `engines/<name>`, else on the engine played last. The port is strict: a second `npm run lab` fails, so open the running one. It needs the WebAssembly toolchain once (`dev/toolchain/wasi-sdk.sh`, [dev/sim](../../dev/sim/README.md#building)). Without it the page says what to install.
 
 ## What plays
 

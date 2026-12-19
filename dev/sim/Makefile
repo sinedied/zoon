@@ -45,7 +45,7 @@ SIM_DEPS  := $(SIM_SRC) src/host.h $(wildcard $(SDK)/*.h)
 FIXTURES  := $(patsubst tests/fixtures/%.c,$(BUILD)/fixtures/%.dylib,$(wildcard tests/fixtures/*.c))
 TEMPLATES := synth drum fx master
 
-.PHONY: all engine pool test templates fixtures wasm wasm-check clean
+.PHONY: all engine pool test templates fixtures wasm wasm-check wasm-cc clean
 
 all: $(BUILD)/opzsim
 
@@ -105,8 +105,16 @@ test: all fixtures templates $(BUILD)/fxmodels $(BUILD)/fxcolor $(BUILD)/arpmode
 	@sh tests/run.sh $(BUILD)
 
 # ---- WebAssembly: the host and one engine in one module, for an in-browser preview ---------------------------------
-# Needs clang with the wasm32 target, wasm-ld (brew install lld) and a WASI sysroot (brew install wasi-libc, or
-# wasi-sdk). Override WASM_CC, WASM_LD, WASI_SYSROOT for other installs.
+# Needs clang with the wasm32 target, wasm-ld, a WASI sysroot and compiler-rt for wasm32. The pinned wasi-sdk
+# (../toolchain/wasi-sdk.sh, into $OPZ_WASI_SDK or ~/opt/wasi-sdk) when installed: CI's, the reference for the committed
+# dist/<name>.wasm. Else Homebrew's (brew install llvm lld wasi-libc wasi-runtimes). Override WASM_CC, WASM_LD,
+# WASI_SYSROOT for other installs.
+WASI_SDK     ?= $(or $(OPZ_WASI_SDK),$(HOME)/opt/wasi-sdk)
+ifneq ($(wildcard $(WASI_SDK)/bin/clang),)
+WASM_CC      ?= $(WASI_SDK)/bin/clang
+WASM_LD      ?= $(WASI_SDK)/bin/wasm-ld
+WASI_SYSROOT ?= $(WASI_SDK)/share/wasi-sysroot
+endif
 BREW_PREFIX  := $(shell brew --prefix 2>/dev/null || echo /opt/homebrew)
 WASM_CC      ?= $(BREW_PREFIX)/opt/llvm/bin/clang
 WASM_LD      ?= $(firstword $(wildcard $(BREW_PREFIX)/opt/lld/bin/wasm-ld $(BREW_PREFIX)/opt/llvm/bin/wasm-ld) wasm-ld)
@@ -114,17 +122,25 @@ WASI_SYSROOT ?= $(BREW_PREFIX)/share/wasi-sysroot
 WASM_FLAGS   := --target=wasm32-wasip1 --sysroot="$(WASI_SYSROOT)" -O2 -ffp-contract=off -D_DEFAULT_SOURCE -I$(SDK) -Isrc
 # --stack-first: the C stack sits below the static data, so overflowing it traps (out of bounds) instead of silently
 # overwriting globals; recent wasm-ld does it by default (LLD 23), older ones place the stack after the data.
-WASM_LDFLAGS := -fuse-ld="$(WASM_LD)" -mexec-model=reactor -Wl,--stack-first -Wl,--export=malloc -Wl,--export=free
+# --strip-debug: wasi-sdk's libraries carry the debug paths of the machine that built them, which differ between its
+# macOS and Linux releases: without them a module is the same on both (and a third of the size).
+WASM_LDFLAGS := -fuse-ld="$(WASM_LD)" -mexec-model=reactor -Wl,--stack-first -Wl,--export=malloc -Wl,--export=free \
+                -Wl,--strip-debug
+
+# The compiler the wasm builds use, for opz community verify to name it.
+wasm-cc:
+	@echo "$(WASM_CC)"
 
 wasm-check:
 	@"$(WASM_CC)" --print-targets 2>/dev/null | grep -q wasm32 || { echo "wasm: $(WASM_CC) has no wasm32 target" \
-		"(brew install llvm, or set WASM_CC)"; exit 3; }
+		"(dev/toolchain/wasi-sdk.sh, brew install llvm, or set WASM_CC)"; exit 3; }
 	@command -v "$(WASM_LD)" >/dev/null 2>&1 || test -x "$(WASM_LD)" || { echo "wasm: wasm-ld not found" \
-		"(brew install lld, or set WASM_LD)"; exit 3; }
+		"(dev/toolchain/wasi-sdk.sh, brew install lld, or set WASM_LD)"; exit 3; }
 	@test -f "$(WASI_SYSROOT)/include/wasm32-wasip1/stdio.h" -o -f "$(WASI_SYSROOT)/include/stdio.h" || { echo \
-		"wasm: no WASI sysroot at $(WASI_SYSROOT) (brew install wasi-libc, or set WASI_SYSROOT)"; exit 3; }
+		"wasm: no WASI sysroot at $(WASI_SYSROOT)" \
+		"(dev/toolchain/wasi-sdk.sh, brew install wasi-libc, or set WASI_SYSROOT)"; exit 3; }
 	@test -f "$$("$(WASM_CC)" --target=wasm32-wasip1 --sysroot="$(WASI_SYSROOT)" -print-libgcc-file-name)" || { echo \
-		"wasm: no compiler-rt for wasm32 (brew install wasi-runtimes, or use wasi-sdk)"; exit 3; }
+		"wasm: no compiler-rt for wasm32 (dev/toolchain/wasi-sdk.sh, or brew install wasi-runtimes)"; exit 3; }
 
 # OPZ_TWEAKS_LIVE: opz_tweak() reads websim's live table (ws_tweak) instead of the plug.json defaults.
 # SOURCE_DIR (+ SOURCE_GEN_DIR): a synth engine linked in as well, to play into an effect under test (ws_source). Its

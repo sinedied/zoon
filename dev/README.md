@@ -31,7 +31,7 @@ npm run community      # the community engines (sinedied/zoon-community), below
 
 Engine work needs two more toolchains:
 
-- **WebAssembly** for the lab, the engines page's player and `opz catalog`: clang with WebAssembly support, `brew install llvm lld wasi-libc wasi-runtimes` on macOS ([sim/README.md](sim/README.md#building)).
+- **WebAssembly** for the lab, the engines page's player and `opz catalog`: `dev/toolchain/wasi-sdk.sh` installs the wasi-sdk release CI uses into `~/opt/wasi-sdk` ([toolchain/README.md](toolchain/README.md#webassembly)). Homebrew's LLVM works for the lab too, but its modules differ from CI's ([sim/README.md](sim/README.md#building)).
 - **Blackfin** for device builds, `crashcheck` and `cycles`: `dev/toolchain/setup.sh` builds it into `~/opt/bfin-elf` ([toolchain/README.md](toolchain/README.md)).
 
 ## Layout
