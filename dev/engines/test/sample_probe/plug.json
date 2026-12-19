@@ -1,0 +1,17 @@
+{
+  "name": "host_probe",
+  "kind": "synth",
+  "summary": "Test instrument for engine samples: plays the slice getSample gives for its sample plug's pack.",
+  "memoryslot": 58,
+  "engine_version": 15,
+  "plug": {
+    "id": 62901,
+    "version": 15,
+    "name": "host_probe",
+    "trackmask": 240,
+    "flags": 0,
+    "parameter_names": ["mode", "unused"]
+  },
+  "presets": "presets.json",
+  "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"]
+}

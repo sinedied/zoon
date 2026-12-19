@@ -1,0 +1,11 @@
+# No pack on the plug (no sample line: init's arg2 is 0): the 125 Hz tone at a fixed level in every mode.
+allow p1 p2 velocity level pan pitch
+steps 16
+param release 32
+param p1 0
+note 0 C4 3 127
+param p1 224 4
+note 5 C4 3 127
+expect sound 0 3
+expect sound 5 7
+expect idle 16

@@ -1,0 +1,21 @@
+# The builtin sample (1 s of a decaying 440 Hz sine) at C4 and A4 (P1 0), raw (P1 96), loop (P1 160: the builtin has
+# no loop points, so one shot), then its length reported (P1 224: 1 s, one beep then a long one).
+allow p1 p2
+sample builtin
+steps 48
+param release 32
+param p1 0
+note 0 C4 3 127
+note 4 A4 3 100
+param p1 96 8
+note 9 C5 3 127
+param p1 160 13
+note 14 C4 3 127
+param p1 224 18
+note 19 C4 12 127
+expect sound 0 3
+expect sound 4 7
+expect sound 9 11
+expect sound 14 16
+expect sound 19 21
+expect idle 48

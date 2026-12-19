@@ -1,0 +1,18 @@
+# `sample file`: a 0.25 s chirp at 32 kHz (chirp.wav, resampled to 44.1 kHz) at C4 and C5 (P1 0), raw (P1 96), then
+# its length reported (P1 224: 0.2 s, two beeps).
+allow p1 p2
+sample file chirp.wav
+steps 32
+param release 32
+param p1 0
+note 0 C4 3 127
+note 4 C5 3 127
+param p1 96 8
+note 9 G4 3 127
+param p1 224 13
+note 14 C4 12 127
+expect sound 0 2
+expect sound 4 6
+expect sound 9 11
+expect sound 14 16
+expect idle 32
