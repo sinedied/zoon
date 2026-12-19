@@ -132,7 +132,8 @@ test("engines: the community switch lists the community engines after its notice
   await page.getByRole("button", { name: "show them" }).click();
   await expect(toggle).toBeChecked();
   await expect(page.getByRole("heading", { name: "community", exact: true })).toBeVisible();
-  await expect(page.locator("oz-engines-view .by").first()).toHaveText(/^\s*community · by @[\w-]+\s*$/);
+  await expect(page.locator("oz-engines-view").getByRole("list", { name: "community engines" })).toBeVisible();
+  await expect(page.locator("oz-engines-view .spec .sig").first()).toHaveText(/^@[\w-]+$/);
 
   await page.getByRole("link", { name: "device" }).click();
   await connectDemo(page);

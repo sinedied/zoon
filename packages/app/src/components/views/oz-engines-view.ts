@@ -50,7 +50,8 @@ const range = (z: { from: number; to: number }) => (z.from === z.to ? `${z.from}
  * Engines: the manual of zoon's released engines, laid out like teenage engineering's OP-Z guide (reference § 24.1):
  * sections of synths, drums, fx, tape fx and master fx; each engine a printed spec (name, type, icon, P1 and P2 on their green
  * and blue dials) beside what its knobs do and what its keys play. `#/engines/<name>` scrolls to one. The community's
- * engines follow in their own part, listed only while the header's switch shows them.
+ * engines follow in their own part, listed only while the header's switch shows them: their pills under zoon's, their
+ * cards signed by their author.
  */
 export class OzEnginesView extends LitElement {
   static properties = { engine: { type: String } };
@@ -100,8 +101,7 @@ export class OzEnginesView extends LitElement {
         max-width: 62ch;
         color: var(--ink-2);
       }
-      .lede a,
-      .by a {
+      .lede a {
         color: var(--ink);
         text-decoration: underline;
         text-decoration-thickness: 1px;
@@ -118,7 +118,29 @@ export class OzEnginesView extends LitElement {
         text-underline-offset: 0.18em;
         cursor: pointer;
       }
-      /* the community's part: its title over a heavy rule, its line, its index, then its kinds */
+      /* the community's pills, right under zoon's: a quiet label and a hairline, then the same pills */
+      .more {
+        display: grid;
+        gap: var(--s2);
+        margin-top: calc(-1 * var(--s4));
+      }
+      .more .sep {
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+        font-stretch: 75%;
+        font-weight: 700;
+        font-size: var(--text-xs);
+        letter-spacing: 0.04em;
+        color: var(--ink-3);
+      }
+      .more .sep::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--rule);
+      }
+      /* the community's part: its title over a heavy rule, its line, then its kinds */
       .part {
         display: grid;
         gap: var(--s3);
@@ -129,10 +151,6 @@ export class OzEnginesView extends LitElement {
         font-size: var(--text-2xl);
         padding: 0;
         border: 0;
-      }
-      .by {
-        font-size: var(--text-sm);
-        color: var(--ink-2);
       }
 
       /* the index: every engine's icon, one tap from its spec */
@@ -256,6 +274,20 @@ export class OzEnginesView extends LitElement {
       }
       .spec .art {
         background: currentColor;
+      }
+      /* a community engine's author signs the icon panel, in its corner */
+      .spec .sig {
+        justify-self: end;
+        margin: calc(-1 * var(--s4)) var(--s3) var(--s2);
+        font-stretch: 75%;
+        font-weight: 600;
+        font-size: var(--text-xs);
+        letter-spacing: 0.02em;
+        color: var(--ink-3);
+        text-decoration: none;
+      }
+      .spec .sig:hover {
+        color: var(--ink);
       }
       .spec .blank {
         border: 1px dashed var(--rule);
@@ -949,22 +981,23 @@ export class OzEnginesView extends LitElement {
         <div class="bar-title"><h3 id="name-${v.name}">${v.name}${this.#status(v)}</h3>${this.#try(v.name)}</div>
         <p class="type">${v.type}</p>
         ${this.#art(v.icon, `${v.name} icon`)}
+        ${
+          v.community && v.author
+            ? html`<a
+                class="sig"
+                href="https://github.com/${v.author}"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="by @${v.author}"
+                >@${v.author}</a
+              >`
+            : nothing
+        }
         <div class="dial first"><oz-dial colour=${v.p1 ? "green" : ""} size="44"></oz-dial></div>
         <div class="dial"><oz-dial colour=${v.p2 ? "blue" : ""} size="44"></oz-dial></div>
         ${this.#specKnob(v.p1, "p1", "first")} ${this.#specKnob(v.p2, "p2")}
       </div>
       <div class="details">
-        ${
-          v.community
-            ? html`<p class="by">
-              community${
-                v.author
-                  ? html` · by <a href="https://github.com/${v.author}" target="_blank" rel="noreferrer">@${v.author}</a>`
-                  : nothing
-              }
-            </p>`
-            : nothing
-        }
         <p class="summary">${v.summary}</p>
         <div class="pages">
           ${v.pages.map((p) => this.#page(v, p))} ${v.keys ? this.#keys(v, v.keys) : nothing}
@@ -1007,7 +1040,7 @@ export class OzEnginesView extends LitElement {
     input.checked = app.state.community;
   };
 
-  /** The community's part: what it is, its index and its kinds. */
+  /** The community's part: what it is, then its kinds (its pills are under zoon's, at the top). */
   #community(sections: ReturnType<typeof docSections>) {
     return html`<div class="part">
         <h2 id="community">community</h2>
@@ -1015,7 +1048,6 @@ export class OzEnginesView extends LitElement {
           Engines made by other OP-Z users and shared through
           <a href=${COMMUNITY_URL} target="_blank" rel="noreferrer">zoon-community</a>, where yours can join them.
         </p>
-        ${this.#index("community engines", sections)}
       </div>
       ${sections.map((s) => this.#section(s, "community-"))}`;
   }
@@ -1054,8 +1086,17 @@ export class OzEnginesView extends LitElement {
               is released, ready to install from the device page.
             </p>
           </div>`
-          : html`${this.#index("all engines", sections)} ${sections.map((s) => this.#section(s))}`
+          : this.#index("all engines", sections)
       }
+      ${
+        show && community.length
+          ? html`<div class="more">
+              <p class="sep" aria-hidden="true">community</p>
+              ${this.#index("community engines", community)}
+            </div>`
+          : nothing
+      }
+      ${sections.map((s) => this.#section(s))}
       ${
         community.length === 0
           ? nothing
