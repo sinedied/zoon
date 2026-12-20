@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import catalog from "virtual:zoon-catalog";
-import type { CatalogEntry, EngineManifest, Preset } from "@zoon/core";
+import { type CatalogEntry, type EngineManifest, genomeFromSerial, genomeHex, type Preset } from "@zoon/core";
 import { WHITE_KEYS } from "@zoon/core/play/keys.ts";
 import { P, TRACK } from "@zoon/core/play/params.ts";
 import { describe, expect, it } from "vitest";
@@ -253,6 +253,36 @@ describe("the player", () => {
     p.setSource("lead");
     expect(of("loop").at(-1)!.on).toBe(false);
     expect(p.store.value.playing).toBe(true);
+  });
+
+  it("plays a genome engine's specimen: the connected OP-Z's own, a random one, back to its own", async () => {
+    const { p, of } = player([fake("helix"), entry("supasaw")]);
+    await p.open("supasaw");
+    expect(p.store.value.specimen).toBeNull();
+    expect(of("load").at(-1)!.genome).toBeUndefined();
+
+    await p.open("helix");
+    const random = of("load").at(-1)!.genome!;
+    expect(random).toHaveLength(32);
+    expect(p.store.value.specimen).toEqual({ mine: false, label: genomeHex(Uint8Array.from(random)).slice(0, 8) });
+    p.newSpecimen();
+    expect(of("load").at(-1)!.genome).not.toEqual(random);
+
+    const mine = Array.from(await genomeFromSerial("F0000001"));
+    await p.setSerial("F0000001");
+    expect(p.store.value.canMine).toBe(true);
+    expect(p.store.value.specimen!.mine).toBe(false);
+    p.mySpecimen();
+    expect(of("load").at(-1)!.genome).toEqual(mine);
+    expect(p.store.value.specimen!.mine).toBe(true);
+    await p.setSerial(undefined);
+    expect(p.store.value.specimen!.mine).toBe(true);
+
+    p.close();
+    await p.open("helix");
+    expect(of("load").at(-1)!.genome).toEqual(mine);
+    await p.setSerial("F0000002");
+    expect(of("load").at(-1)!.genome).toEqual(Array.from(await genomeFromSerial("F0000002")));
   });
 
   it("plays along once the engine is there when play was pressed before it loaded", async () => {

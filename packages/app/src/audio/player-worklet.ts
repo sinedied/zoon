@@ -100,6 +100,7 @@ class PlayerProcessor extends AudioWorkletProcessor {
           playing: false,
         },
         tapeSteps: m.tapeSteps,
+        genome: m.genome ? Uint8Array.from(m.genome) : undefined,
       });
     } catch (e) {
       this.#ws = null;

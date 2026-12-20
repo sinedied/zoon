@@ -138,6 +138,11 @@ export async function applySounds(
       await app.readNow(onProgress);
       const notes = [...plan.warnings];
       if (result.restartNeeded) notes.unshift("An engine got a new version: switch the OP-Z off and on so it loads.");
+      if (result.referenceGenome?.length) {
+        notes.push(
+          `Your OP-Z didn't say its serial number: ${result.referenceGenome.join(", ")} plays its reference sound, not your OP-Z's own.`,
+        );
+      }
       app.finishJob(job.id, "slots changed and checked", { notes });
       return true;
     } catch (e) {

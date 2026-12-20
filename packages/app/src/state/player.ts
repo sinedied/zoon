@@ -6,7 +6,7 @@
  */
 
 import catalog from "virtual:zoon-catalog";
-import type { CatalogEntry, Preset } from "@zoon/core";
+import { type CatalogEntry, genomeFromSerial, genomeHex, type Preset, randomGenome } from "@zoon/core";
 import { clampOctave, keyNote, keyVelocity } from "@zoon/core/play/keys.ts";
 import { clampByte, DEFAULT_FX_MODELS, DEFAULT_FX_TIMINGS, TRACK } from "@zoon/core/play/params.ts";
 import { DEFAULT_TAPE_KEY, patternSteps, TAPE_FIRST_NOTE, tapeNotes } from "@zoon/core/play/tape.ts";
@@ -78,6 +78,11 @@ export interface PlayerState {
   presets: Record<number, number | null>;
   /** One octave on a narrow screen. */
   compact: boolean;
+  /** A genome engine's specimen (plug.json "genome"): the connected OP-Z's own genome (`mine`) or a random one, by
+   * its first 8 hex digits. Null for other engines. */
+  specimen: { mine: boolean; label: string } | null;
+  /** The connected OP-Z's genome is known: a genome engine can play it. */
+  canMine: boolean;
 }
 
 export function initialPlayerState(): PlayerState {
@@ -102,6 +107,8 @@ export function initialPlayerState(): PlayerState {
     tapeKey: DEFAULT_TAPE_KEY,
     presets: {},
     compact: false,
+    specimen: null,
+    canMine: false,
   };
 }
 
@@ -142,6 +149,11 @@ export class Player {
   #stopped = false;
   #down = new Map<number, { track: number; note: number }>();
   #shift = new ShiftTap();
+  /** The connected OP-Z's serial number and genome (what an install writes into a genome engine for it). */
+  #serial: string | undefined;
+  #mine: Uint8Array | null = null;
+  /** The genome the open genome engine plays (null: not a genome engine). */
+  #genome: Uint8Array | null = null;
 
   /** `fetchWasm`: where the modules come from (the dev server's builds), else the catalog's embedded ones. */
   constructor(entries: readonly CatalogEntry[] = catalog, audio?: PlayerAudio, fetchWasm?: FetchWasm) {
@@ -273,9 +285,12 @@ export class Player {
     const octave = trackPresets(keys, setup.source ? TRACK.lead : setup.track).find(
       (p) => p.index === 0,
     )?.default_octave;
+    this.#genome = entry.manifest.genome ? (this.#mine ?? randomGenome()) : null;
     this.store.set((s) => ({
       ...initialPlayerState(),
       compact: s.compact,
+      canMine: s.canMine,
+      specimen: this.#specimen(),
       capsLock,
       name,
       audio: s.audio === "on" ? "on" : "starting",
@@ -323,6 +338,48 @@ export class Player {
     this.#audio.suspend();
   }
 
+  /* ---- genome engines --------------------------------------------------------------------------------------- */
+
+  #specimen(): PlayerState["specimen"] {
+    const g = this.#genome;
+    return g ? { mine: g === this.#mine, label: genomeHex(g).slice(0, 8) } : null;
+  }
+
+  /** The connected OP-Z's serial number (undefined: none, or the demo OP-Z: the last one's genome stays): a genome
+   * engine plays its genome, as it will once installed. An engine playing the last OP-Z's switches to it. */
+  async setSerial(serial: string | undefined): Promise<void> {
+    if (!serial || serial === this.#serial) return;
+    this.#serial = serial;
+    const mine = await genomeFromSerial(serial);
+    if (serial !== this.#serial) return;
+    const wasMine = this.#genome !== null && this.#genome === this.#mine;
+    this.#mine = mine;
+    if (wasMine) this.#genome = mine;
+    this.store.set({ canMine: true, specimen: this.#specimen() });
+    if (wasMine) this.#reload();
+  }
+
+  /** Another random specimen of the open genome engine. */
+  newSpecimen(): void {
+    if (!this.#genome) return;
+    this.#genome = randomGenome();
+    this.store.set({ specimen: this.#specimen() });
+    this.#reload();
+  }
+
+  /** The connected OP-Z's own specimen. */
+  mySpecimen(): void {
+    if (!this.#genome || !this.#mine || this.#genome === this.#mine) return;
+    this.#genome = this.#mine;
+    this.store.set({ specimen: this.#specimen() });
+    this.#reload();
+  }
+
+  /** The engine instantiated again (a new genome), when it is loaded. */
+  #reload(): void {
+    if (this.#loaded && !this.store.value.loading) this.#load();
+  }
+
   /** The engine's module: built again by the dev server at every try (its source may have changed), else embedded. */
   #compile(entry: CatalogEntry): Promise<Compiled> {
     if (this.#fetchWasm) {
@@ -361,6 +418,7 @@ export class Player {
       fxModels: [...DEFAULT_FX_MODELS] as [number, number],
       fxTiming: [...DEFAULT_FX_TIMINGS] as [number, number],
       tapeSteps: this.#tapeNotes(),
+      ...(this.#genome ? { genome: Array.from(this.#genome) } : {}),
     };
     let sent = false;
     if (this.#postModule) {

@@ -20,6 +20,8 @@ export type ToPlayer =
       fxTiming: [number, number];
       /** The tape's 16-step grid as notes, −1 none (ws_tape_step). */
       tapeSteps: number[];
+      /** A genome engine's genome (32 bytes): an OP-Z's or a random specimen. */
+      genome?: number[];
     }
   | { type: "note"; track: number; note: number; velocity: number }
   | { type: "param"; track: number; index: number; value: number }

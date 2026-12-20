@@ -3,8 +3,9 @@ import { TRACK } from "@zoon/core/play/params.ts";
 import { css, html, LitElement, nothing } from "lit";
 import { GROUP_TITLES } from "../services/engine-docs.ts";
 import type { Source } from "../services/player.ts";
+import { app } from "../state/app.ts";
 import { keycaps } from "../state/keycaps.ts";
-import { player } from "../state/player.ts";
+import { type PlayerState, player } from "../state/player.ts";
 import { StoreController } from "../state/store.ts";
 import { base } from "../styles/shared.ts";
 import type { DialView } from "./oz-opz.ts";
@@ -24,7 +25,8 @@ const isTextField = (e: Event) => {
  * of keyboard help and close, over the OP-Z (oz-opz) that plays it. The computer keyboard plays as in the lab (A to '
  * the white keys, W E R Y U O P [ the black, Z X the octave, on QWERTY: the same places on any layout, the help
  * naming its keys; shift held: velocity 127), a shift tap turns the page, Caps Lock holds track, Space plays and
- * stops, Esc cuts every note. Fires `player-size` with its height.
+ * stops, Esc cuts every note. A genome engine (plug.json "genome") plays the connected OP-Z's own genome, else a
+ * random specimen: the header names it, "another" draws one, "yours" goes back. Fires `player-size` with its height.
  */
 export class OzPlayer extends LitElement {
   #state = new StoreController(this, player.store);
@@ -38,6 +40,7 @@ export class OzPlayer extends LitElement {
   /** The key index each computer key played (released the same, whatever the octave or half since). */
   #codes = new Map<string, number>();
   #listening = false;
+  #unsubscribe: (() => void) | null = null;
 
   static styles = [
     base,
@@ -148,6 +151,25 @@ export class OzPlayer extends LitElement {
       .close:hover {
         background: color-mix(in srgb, var(--key-ink) 16%, transparent);
       }
+      .specimen {
+        display: flex;
+        align-items: baseline;
+        gap: var(--s1);
+        font-size: var(--text-sm);
+        white-space: nowrap;
+        color: color-mix(in srgb, var(--key-ink) 62%, transparent);
+      }
+      .specimen .btn {
+        align-self: center;
+        min-height: 24px;
+        padding: 0 var(--s1);
+        font-size: var(--text-xs);
+        color: var(--key-ink);
+        border-radius: 3px;
+      }
+      .specimen .btn:hover {
+        background: color-mix(in srgb, var(--key-ink) 16%, transparent);
+      }
       oz-opz {
         display: block;
       }
@@ -157,10 +179,19 @@ export class OzPlayer extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.#resize.observe(this);
+    /* the connected OP-Z's serial number: the genome a genome engine gets once installed (the demo's isn't one) */
+    const serial = () => {
+      const c = app.store.value.connection;
+      void player.setSerial(c.status === "on" && c.via !== "demo" ? c.serial : undefined);
+    };
+    serial();
+    this.#unsubscribe = app.store.subscribe(serial);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
     this.#resize.disconnect();
     this.#device = null;
     this.#listen(false);
@@ -285,6 +316,22 @@ export class OzPlayer extends LitElement {
     </span>`;
   }
 
+  #specimen(sp: NonNullable<PlayerState["specimen"]>, canMine: boolean) {
+    return html`<span class="specimen">
+      <span title=${sp.mine ? "the genome your OP-Z gets when you install it" : "a random genome: another OP-Z's sound"}
+        >${sp.mine ? "your OP-Z" : `specimen ${sp.label}`}</span
+      >
+      <button class="btn quiet" title="play another random specimen" @click=${() => player.newSpecimen()}>
+        another
+      </button>
+      ${
+        !sp.mine && canMine
+          ? html`<button class="btn quiet" title="play your OP-Z's own" @click=${() => player.mySpecimen()}>yours</button>`
+          : nothing
+      }
+    </span>`;
+  }
+
   render() {
     const s = this.#state.value;
     if (!s.name) return nothing;
@@ -295,6 +342,7 @@ export class OzPlayer extends LitElement {
         <header>
           <strong>${s.name}</strong>
           <span class="kind">${s.focus === TRACK.lead && setup?.source ? "lead, playing into it" : kind}</span>
+          ${s.specimen ? this.#specimen(s.specimen, s.canMine) : nothing}
           ${
             s.message
               ? html`<span class="message" role="alert"><span class="dot red" aria-hidden="true"></span>${s.message}</span>`
