@@ -9,6 +9,7 @@ The C side of zoon's engines: the headers, four templates, the linker script and
 | [include/opz_env.h](include/opz_env.h) | Stepping the host's envelopes: ADSR (synth tracks) and the drum envelope (AHD) with zoon's knob mapping |
 | [include/opz_shape.h](include/opz_shape.h) | Waveshapers in Q15 for drive and destruction: a 16 × 16 multiply, hard and soft clip, sine folder |
 | [include/opz_tweak.h](include/opz_tweak.h) | Hidden tweak parameters and tables: constants tuned live in the lab, compiled to plug.json's values on the device |
+| [include/opz_genome.h](include/opz_genome.h) | A genome engine's 32 bytes, different on every OP-Z (plug.json `"genome": true`): the block the install fills with a hash of the unit's serial number ([engines.md § Genome engines](../docs/engines.md#genome-engines)) |
 | [templates/](templates/) | `synth`, `drum`, `fx`, and `master` (an in-place effect for the master track, `opz new --master`): `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
 | [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, zoon's range and allocations |
