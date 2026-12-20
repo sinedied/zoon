@@ -71,7 +71,7 @@ export class LabGenome extends LitElement {
         >`
       : html`<span class="hex">${g.hex.slice(0, 8)}</span>
           <span class="note"
-            >${g.from === "serial" ? `serial ${g.serial}: what an install writes` : g.from === "random" ? "random" : "pasted"}</span
+            >${g.from === "serial" ? `serial ${g.serial}` : g.from === "random" ? "random" : "pasted"}</span
           >`;
     return html`<form class="strip" @submit=${(e: Event) => this.#submit(e)}>
       ${what}
