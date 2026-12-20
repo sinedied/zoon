@@ -22,6 +22,7 @@ import "./lab-log.ts";
 import "@zoon/app/components/oz-opz.ts";
 import "./lab-presets.ts";
 import "./lab-rows.ts";
+import "./lab-genome.ts";
 import "./lab-sample.ts";
 import "./lab-scope.ts";
 import "./lab-source.ts";
@@ -935,6 +936,7 @@ export class LabApp extends LitElement {
           }
           ${lab.engine?.manifest.tables?.length ? this.#section("tables", "tables", html`<lab-tables></lab-tables>`) : ""}
           ${lab.engine?.samples && !fxMode ? this.#section("sample", "sample", html`<lab-sample></lab-sample>`) : ""}
+          ${lab.engine?.manifest.genome ? this.#section("genome", "genome", html`<lab-genome></lab-genome>`) : ""}
           ${
             fxMode
               ? html`<section class="fx-main" aria-label="fx">

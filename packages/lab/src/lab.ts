@@ -5,7 +5,17 @@
  */
 
 import { dbGain, LOOP_GAIN_MAX, LOOP_GAIN_MIN } from "@zoon/app/audio/loop.ts";
-import { decodeAiff, isAiff, SYNTH_MAX_FRAMES, type TableDef, type TweakDef } from "@zoon/core";
+import {
+  decodeAiff,
+  genomeFromSerial,
+  genomeHex,
+  isAiff,
+  parseGenome,
+  randomGenome,
+  SYNTH_MAX_FRAMES,
+  type TableDef,
+  type TweakDef,
+} from "@zoon/core";
 import { clampOctave, keyNote } from "@zoon/core/play/keys.ts";
 import {
   clampByte,
@@ -103,6 +113,8 @@ export class Lab {
   #loopRequest = 0;
   /** The engine's sample (engines that call getSample), 16-bit mono at 44.1 kHz: set before the module's setup. */
   #sample: Int16Array | null = null;
+  /** A genome engine's specimen: written into its genome block before the module's setup (null: its reference). */
+  #genome: Uint8Array | null = null;
   /** The latest sample asked for (an engine picked, a file dropped): an older one that decodes late is dropped. */
   #sampleRequest = 0;
   /** When the page last loaded the module again after a lab error (ms). */
@@ -331,10 +343,34 @@ export class Lab {
       notice: "",
     });
     this.#sample = null;
-    store.set({ sample: null });
+    this.#genome = null;
+    store.set({ sample: null, genome: null });
     void this.#restoreSample(id);
     void this.#syncLoop();
     await this.rebuild();
+  }
+
+  /* ---- a genome engine's specimen ------------------------------------------------------------------------- */
+
+  /**
+   * The genome a genome engine plays (opz_genome.h): 64 hex digits, else any other text as an OP-Z's serial number
+   * (the genome an install writes for it), "random" for a random one, "" for the engine's reference.
+   */
+  async setGenome(text: string): Promise<void> {
+    const t = text.trim();
+    if (!t) {
+      this.#genome = null;
+      store.set({ genome: null });
+    } else if (t === "random") {
+      this.#genome = randomGenome();
+      store.set({ genome: { hex: genomeHex(this.#genome), from: "random" } });
+    } else {
+      const hex = parseGenome(t);
+      const genome = hex ?? (await genomeFromSerial(t));
+      this.#genome = genome;
+      store.set({ genome: { hex: genomeHex(genome), from: hex ? "hex" : "serial", ...(hex ? {} : { serial: t }) } });
+    }
+    this.#load();
   }
 
   /* ---- the engine's sample --------------------------------------------------------------------------------- */
@@ -504,6 +540,7 @@ export class Lab {
       },
       tapeSteps: this.#tapeNotes(),
       sample: this.#sample ?? undefined,
+      genome: this.#genome ?? undefined,
     };
     if (this.#postModule) {
       try {

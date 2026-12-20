@@ -177,6 +177,7 @@ class LabProcessor extends AudioWorkletProcessor {
         source: m.source,
         tapeSteps: m.tapeSteps,
         sample: m.sample,
+        genome: m.genome,
         print: (text) => this.#post({ type: "print", text }),
       });
       for (const [note, velocity] of this.#held) ws.ws_note(note, velocity);

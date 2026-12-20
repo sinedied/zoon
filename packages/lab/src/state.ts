@@ -87,6 +87,9 @@ export interface LabState {
   loops: string[];
   /** The sample the engine plays (engines that call getSample): its file, length and whether it was cut at 6 s. */
   sample: { name: string; seconds: number; cut: boolean } | null;
+  /** A genome engine's specimen (plug.json "genome"): its 64 hex digits and where it comes from (an OP-Z's serial
+   * number, a random draw, hex pasted). Null: the engine's own reference genome. */
+  genome: { hex: string; from: "random" | "serial" | "hex"; serial?: string } | null;
   output: OutputSettings;
   build: BuildResult | null;
   building: boolean;
@@ -126,7 +129,7 @@ export interface LabState {
   toast: { text: string; at: number } | null;
 }
 
-export const SECTIONS = ["tweaks", "tables", "sample", "presets", "fx", "synth", "global", "output"] as const;
+export const SECTIONS = ["tweaks", "tables", "sample", "genome", "presets", "fx", "synth", "global", "output"] as const;
 export type Sections = Record<(typeof SECTIONS)[number], boolean>;
 
 export const TEMPO_MIN = 40;
@@ -137,6 +140,7 @@ export function defaultSections(): Sections {
     tweaks: true,
     tables: true,
     sample: true,
+    genome: true,
     presets: false,
     fx: false,
     synth: true,
@@ -179,6 +183,7 @@ export function initialState(): LabState {
     source: { kind: "engine", engineId: null, loopGain: 0, loop: null },
     loop: { playing: false, file: null, dropped: null, playsDropped: false },
     sample: null,
+    genome: null,
     loops: [],
     output: defaultOutput(),
     build: null,

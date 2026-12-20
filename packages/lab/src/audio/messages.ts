@@ -39,6 +39,8 @@ export type ToWorklet =
       loop: boolean;
       /** The sample pack getSample serves: 16-bit mono at 44.1 kHz, at most 6 s (ws_sample_data). */
       sample?: Int16Array;
+      /** A genome engine's genome (32 bytes, ws_genome), else its reference. */
+      genome?: Uint8Array;
       chain: ChainSettings;
       /** The tape's 16-step grid: a note per step, −1 none (ws_tape_step). */
       tapeSteps: number[];
