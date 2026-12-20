@@ -16,7 +16,7 @@
   },
   "presets": "presets.json",
   "doc": {
-    "type": "gold master",
+    "type": "golden master",
     "p1": {
       "text": "Loudness and density, with a touch of widening. Works best with the master track level at 0.",
       "zones": [
