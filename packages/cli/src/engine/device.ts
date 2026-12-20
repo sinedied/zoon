@@ -6,6 +6,7 @@ import {
   blocksFromElf,
   ENGINE_CFLAGS,
   type EngineReport,
+  genomeProblem,
   packBlocks,
   parseElf32,
   type SlotWindow,
@@ -120,8 +121,11 @@ export function deviceBuild(
   const bytes = packBlocks(blocksFromElf(elf));
   const verified = verifyEngine(bytes, { slot, kind: e.kind });
   /* the hang trap fails the build: no .engine to install (dev/docs/engines.md rule 11) */
-  const traps = hangTraps(listing, window).map((f) => `hang trap in ${f.function} ${f.detail}`);
-  const report = traps.length ? { ...verified, ok: false, errors: [...verified.errors, ...traps] } : verified;
+  const problems = hangTraps(listing, window).map((f) => `hang trap in ${f.function} ${f.detail}`);
+  /* a genome engine carries exactly one genome block for the install to fill (opz_genome.h), other engines none */
+  const genome = genomeProblem(bytes, e.manifest.genome === true);
+  if (genome) problems.push(`genome: ${genome}`);
+  const report = problems.length ? { ...verified, ok: false, errors: [...verified.errors, ...problems] } : verified;
   const size = (name: string) =>
     elf.sections.filter((s) => s.name === name || s.name.startsWith(`${name}.`)).reduce((n, s) => n + s.size, 0);
   const sizes = {

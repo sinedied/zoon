@@ -134,6 +134,9 @@ export interface SimOptions {
   fx2?: string;
   /** A synth engine (folder) playing into the effect under test; else the scenario's `source DIR` line, if any. */
   source?: string;
+  /** A genome engine's genome (64 hex digits, opzsim --genome) over the scenario's `genome` line, and the label its
+   * renders are named with (<scenario>.<label>.wav). */
+  genome?: { hex: string; label: string };
   timeoutMs?: number;
 }
 
@@ -149,7 +152,7 @@ export function runScenario(e: EngineDir, dylib: string, scenario: string, opts:
   const name = basename(scenario, ".scn");
   const dir = join(e.build, "sim");
   mkdirSync(join(dir, "renders"), { recursive: true });
-  const suffix = opts.chain ? ".chain" : "";
+  const suffix = `${opts.genome ? `.${opts.genome.label}` : ""}${opts.chain ? ".chain" : ""}`;
   const wav = opts.out ?? join(dir, "renders", `${name}${suffix}.wav`);
   const json = join(dir, `${name}${suffix}.json`);
   const args = ["-e", dylib, "-o", wav, "-j", json, "--track", defaultTrack(e)];
@@ -160,6 +163,7 @@ export function runScenario(e: EngineDir, dylib: string, scenario: string, opts:
   if (source) args.push("--source", buildEngineForSim(loadEngine(source)));
   if (opts.fx1) args.push("--fx1", opts.fx1);
   if (opts.fx2) args.push("--fx2", opts.fx2);
+  if (opts.genome) args.push("--genome", opts.genome.hex);
   if (opts.werror !== false) args.push("--werror");
   if (opts.verbose) args.push("-v");
   args.push(scenario);

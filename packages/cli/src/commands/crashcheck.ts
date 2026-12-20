@@ -7,12 +7,14 @@ import { type BenchRun, type Finding, runBench, runSoak, type SoakStats } from "
 import { crashCases, SOAK_CASE_BLOCKS, soakCases } from "../engine/cases.ts";
 import { benchBuildDir, deviceBuild } from "../engine/device.ts";
 import { fxTrack, loadEngine, offeredTracks, readJson, rel } from "../engine/engine-dir.ts";
+import { GENOME_OPTIONS, GENOME_USAGE, genomeOptions } from "../engine/genomes.ts";
 import { STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
 const usage = `usage: opz crashcheck <engine-dir> [--full | --soak BLOCKS [--seed S] [--jobs N] [--deep]]
-                       [--define NAME[=V]]... [--static-only] [--slot N] [--toolchain DIR] [--json]
+                       [--genome G | --genomes N [--genome-seed S]] [--define NAME[=V]]... [--static-only] [--slot N]
+                       [--toolchain DIR] [--json]
 
 Look for what crashes or silently corrupts an OP-Z, on the engine's device build. An exception inside an engine
 reboots the OP-Z; a write outside its own memory, or a register the OS relies on left changed, corrupts it.
@@ -45,6 +47,9 @@ cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words ou
   --jobs N          soak cases run at once (default: half the cores)
   --deep            the soak renders every half-written state of those note-ons, not 4: slower (ph3 by 40%), the
                     same events, to confirm a freeze or a crash on a seed's replay
+${GENOME_USAGE}: the
+                   slot image's genome block rewritten as an install does; --genomes runs the cases (not a soak)
+                   once per genome, a line each
   --define NAME[=V] build the engine with -D NAME[=V] (a diagnostic build)
   --static-only     skip the simulator
   --slot N          link for another slot than plug.json's (SDK templates have none)
@@ -71,11 +76,14 @@ export default {
           jobs: { type: "string" },
           deep: { type: "boolean" },
           define: { type: "string", multiple: true },
+          ...GENOME_OPTIONS,
         },
         1,
       );
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
       const e = loadEngine(positionals[0]);
+      const genomes = await genomeOptions(values, e.manifest.genome);
+      const genome = genomes?.length === 1 ? genomes[0]!.bytes : undefined;
       const slot = values.slot === undefined ? undefined : Number(values.slot);
       if (slot !== undefined && !Number.isInteger(slot)) throw new UsageError("--slot must be a number");
       if (slot === undefined && e.template) throw new UsageError("an SDK template has no slot: pass --slot N");
@@ -144,9 +152,26 @@ export default {
           console.log(
             `${e.name}: soaking ${soakBlocks} blocks${deep ? " (deep)" : ""} in ${allCases.length} case(s), seeds ${seed}-${seed + allCases.length - 1}, ${Math.min(jobs, allCases.length)} at a time`,
           );
+        if (genomes && genomes.length > 1) {
+          if (soakBlocks !== null)
+            throw new UsageError("--genomes runs the cases: soak one genome at a time (--genome)");
+          let failed = false;
+          for (const g of genomes) {
+            const r = runBench(e, tc, allCases, { torn: true, slot, defines, genome: g.bytes });
+            const errors = r.findings.filter((f) => f.level === "error").length + (r.crash ? 1 : 0);
+            failed ||= errors > 0;
+            console.log(
+              `  ${g.label}: ${errors} error(s)${r.crash ? `, STOPPED: ${r.crash.message}` : ""}${errors ? ` (replay with --genome ${g.hex})` : ""}`,
+            );
+          }
+          console.log(`${e.name}: ${genomes.length} genomes, ${failed ? "errors found" : "ok"}`);
+          return failed ? EXIT.failed : EXIT.ok;
+        }
         const soaked =
-          soakBlocks === null ? null : await runSoak(e, tc, allCases, { jobs, slot, defines, deep, onCase: progress });
-        const r = soaked ?? runBench(e, tc, allCases, { torn: true, slot, defines });
+          soakBlocks === null
+            ? null
+            : await runSoak(e, tc, allCases, { jobs, slot, defines, deep, onCase: progress, genome });
+        const r = soaked ?? runBench(e, tc, allCases, { torn: true, slot, defines, genome });
         usedSlot = r.build.slot;
         crashes = soaked ? soaked.crashes : r.crash ? [r.crash] : [];
         if (soakBlocks !== null)

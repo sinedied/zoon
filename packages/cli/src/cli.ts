@@ -23,6 +23,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   ab: () => import("./commands/ab.ts"),
   "verbose-log": () => import("./commands/verbose-log.ts"),
   log: () => import("./commands/log.ts"),
+  genome: () => import("./commands/genome.ts"),
   live: () => import("./commands/live.ts"),
   internal: () => import("./commands/internal.ts"),
   community: () => import("./commands/community.ts"),

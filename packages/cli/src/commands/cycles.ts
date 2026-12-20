@@ -8,6 +8,7 @@ import { type BenchRun, type CaseResult, runBench, runBinaryBench } from "../eng
 import { cycleCases } from "../engine/cases.ts";
 import { DEFINE_RE } from "../engine/device.ts";
 import { fxTrack, loadEngine, rel } from "../engine/engine-dir.ts";
+import { GENOME_OPTIONS, GENOME_USAGE, genomeOptions } from "../engine/genomes.ts";
 import { type PoolTraffic, poolTraffic } from "../engine/sim.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, guard, parse, table, UsageError } from "../engine/util.ts";
@@ -46,7 +47,8 @@ function fxBudgetText(b: { target: number; max: number; label: string }): string
  * 8.6 KB of lines, its old bulk clear 65 KB. */
 export const POOL_WRITE_MAX = 16384;
 
-const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--dump DIR] [--toolchain DIR] [--json]
+const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--genome G | --genomes N [--genome-seed S]]
+                  [--dump DIR] [--toolchain DIR] [--json]
        opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--dump DIR] [--json]
 
 Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run), on its device build: every case
@@ -73,6 +75,8 @@ and after the OS zeroes the pool (a third STOP press, no init) included: over ${
                     from a local backup). Its bytes stay in a temporary directory, removed after the run
   --kind KIND       with --binary: synth, drum or fx (default: fx for an effect, synth for an instrument)
   --track NAME      with --binary and an effect: fx1 (default), fx2, tape or master
+${GENOME_USAGE}: the
+                   slot image's genome block rewritten as an install does; with --genomes, a line each and the worst
   --dump DIR        also write each case's device output as a WAV in DIR (NN-<case>.wav, 32-bit stereo, 44.1 kHz;
                     a gap between retriggers as silence): what the device build renders, an .engine file's too
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
@@ -153,6 +157,7 @@ export default {
           kind: { type: "string" },
           track: { type: "string" },
           dump: { type: "string" },
+          ...GENOME_OPTIONS,
         },
         1,
       );
@@ -171,7 +176,34 @@ export default {
       const defines = values.define ?? [];
       for (const d of defines) if (!DEFINE_RE.test(d)) throw new UsageError(`--define ${d}: NAME or NAME=VALUE`);
       const track = fxTrack(e);
-      const r = runBench(e, tc, cycleCases(e.kind, values.quick, track), { slot, defines, dump: !!values.dump });
+      const genomes = await genomeOptions(values, e.manifest.genome);
+      if (genomes && genomes.length > 1) {
+        if (values.dump) throw new UsageError("--dump goes with a single genome");
+        const runs = genomes.map((g) => {
+          const r = runBench(e, tc, cycleCases(e.kind, values.quick, track), { slot, defines, genome: g.bytes });
+          return { genome: g.hex, label: g.label, crash: r.crash, ...cyclesReport(r, isFx, track) };
+        });
+        const worst = runs.reduce((a, r) => (r.worstMax > a.worstMax ? r : a), runs[0]!);
+        const failed = runs.some((r) => r.crash || r.verdict === "over");
+        if (values.json) {
+          console.log(JSON.stringify({ engine: e.name, budget: BUDGET, genomes: runs }, null, 2));
+        } else {
+          console.log(`${e.name}: ${genomes.length} genomes (seed ${values["genome-seed"] ?? 1})`);
+          for (const r of runs) {
+            console.log(
+              `  ${r.label}  mean ${r.worstMean.toFixed(1)}  worst block ${r.worstMax.toFixed(1)}  ${r.verdict}${r.crash ? `  CRASH: ${r.crash.message}` : ""}`,
+            );
+          }
+          console.log(`worst: ${worst.worstMax} (genome ${worst.genome}, replay with --genome ${worst.genome})`);
+        }
+        return failed ? EXIT.failed : EXIT.ok;
+      }
+      const r = runBench(e, tc, cycleCases(e.kind, values.quick, track), {
+        slot,
+        defines,
+        dump: !!values.dump,
+        genome: genomes?.[0]?.bytes,
+      });
       if (values.dump) writeDump(values.dump, r);
       const rep = cyclesReport(r, isFx, track);
       /* the pool's traffic at the costliest FX key: the external memory the cycles above don't time */

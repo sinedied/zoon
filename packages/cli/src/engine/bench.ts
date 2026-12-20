@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   blocksFromElf,
+  blocksWithGenome,
   inferSlot,
   LDR_FLAG,
   type LoadBlock,
@@ -334,6 +335,14 @@ interface BenchOptions {
   dump?: boolean;
   /** false: a soak case renders 4 half-written states of a torn note-on, not all, and hashes no output (SOAK_DEEP). */
   deep?: boolean;
+  /** A genome engine's genome (32 bytes) written into the slot image's genome block, as an install does. */
+  genome?: Uint8Array;
+}
+
+/** The ELF's load blocks, with opts.genome in the genome block when given. */
+function engineBlocks(elf: ReturnType<typeof parseElf32>, genome?: Uint8Array): LoadBlock[] {
+  const blocks = blocksFromElf(elf);
+  return genome ? blocksWithGenome(blocks, genome) : blocks;
 }
 
 /** Build the engine and the driver, run the cases in bfin-elf-run. */
@@ -348,7 +357,7 @@ export function runBench(
   if (!build.report.ok)
     throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
   const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));
-  const lay = layout(blocksFromElf(elf), build.window.base, build.window.size);
+  const lay = layout(engineBlocks(elf, opts.genome), build.window.base, build.window.size);
   const work = join(e.build, "bench");
   mkdirSync(work, { recursive: true });
   const img: Image = {
@@ -655,6 +664,8 @@ export interface SoakOptions {
   onCase?: (index: number, run: BenchRun) => void;
   /** Every half-written state of each tear and the output hash (crashcheck --deep), not a sample of them. */
   deep?: boolean;
+  /** A genome engine's genome (32 bytes) written into the slot image. */
+  genome?: Uint8Array;
 }
 
 /** A soak run: every case's run merged, and every crash (a soak goes on past one). */
@@ -677,7 +688,7 @@ export async function runSoak(
   if (!build.report.ok)
     throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
   const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));
-  const lay = layout(blocksFromElf(elf), build.window.base, build.window.size);
+  const lay = layout(engineBlocks(elf, opts.genome), build.window.base, build.window.size);
   const img: Image = {
     name: e.name,
     slot: build.slot,
