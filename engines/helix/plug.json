@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "A DNA synth: a sine under two strands of folded waves, grown from each OP-Z's own genome.",
   "memoryslot": 80,
-  "engine_version": 1,
+  "engine_version": 4,
   "plug": {
     "id": 62923,
-    "version": 1,
+    "version": 4,
     "name": "helix",
     "trackmask": 240,
     "flags": 0,
@@ -14,5 +14,123 @@
   },
   "presets": "presets.json",
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
+  "tweaks": [
+    {
+      "name": "unison_min",
+      "default": 4,
+      "min": 0,
+      "max": 50,
+      "unit": "cents",
+      "description": "unison's widest detune for the narrowest gene (gene 14, low nibble 0)"
+    },
+    {
+      "name": "unison_max",
+      "default": 34,
+      "min": 0,
+      "max": 100,
+      "unit": "cents",
+      "description": "unison's widest detune for the widest gene (low nibble 15)"
+    },
+    {
+      "name": "unison_split",
+      "default": 100,
+      "min": -100,
+      "max": 100,
+      "unit": "%",
+      "description": "strand B's detune against A's: 100 the other way, 0 B stays on the root, -100 B moves with A"
+    },
+    {
+      "name": "rhythm_folds",
+      "default": 60,
+      "min": 0,
+      "max": 150,
+      "unit": "folds",
+      "decimals": 1,
+      "description": "folds a step adds on the beat at full depth"
+    },
+    {
+      "name": "rhythm_cut",
+      "default": 90,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "how far a step scales the folds down at full depth (genomes with the rhythm's polarity bit)"
+    },
+    {
+      "name": "rhythm_smooth",
+      "default": 0,
+      "min": 0,
+      "max": 500,
+      "unit": "ms",
+      "decimals": 1,
+      "description": "a glide on the rhythm's value (0: each step within a block, near hard)"
+    },
+    {
+      "name": "mut_coil",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "mutation's widest move of coil (P1), at the gene's widest spread"
+    },
+    {
+      "name": "mut_splice",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "mutation's widest move of splice (P2)"
+    },
+    {
+      "name": "mut_shape",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "mutation's widest move of shape (sustain)"
+    },
+    {
+      "name": "mut_cents",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "unit": "cents",
+      "description": "mutation's widest detune of the strands"
+    },
+    {
+      "name": "sweep_min",
+      "default": 20,
+      "min": 0,
+      "max": 150,
+      "unit": "folds",
+      "decimals": 1,
+      "description": "the bright sweep's folds at a note's start for the shallowest gene (gene 12, depth 0)"
+    },
+    {
+      "name": "sweep_max",
+      "default": 76,
+      "min": 0,
+      "max": 150,
+      "unit": "folds",
+      "decimals": 1,
+      "description": "the bright sweep's folds for the deepest gene (depth 7)"
+    },
+    {
+      "name": "swell_min",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "how far the swell scales the folds down for the shallowest gene"
+    },
+    {
+      "name": "swell_max",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "how far for the deepest gene (kept just under 100)"
+    }
+  ],
   "genome": true
 }
