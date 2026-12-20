@@ -6,11 +6,11 @@ tempo 120
 steps 32
 tail 1.0
 track lead
-preset 180 30 0 180 20 64 0 0 128 0 128 180 0 128 100 255 0 0
+preset 180 30 255 180 20 0 0 0 128 0 128 180 0 128 100 255 0 0
 note 0  C2 3 100
 note 4  C3 3 100
 note 8  C5 3 100
-param release 250 12
+param release 240 12
 param p2 200 12
 note 12 C3 19 100
 expect sound 0 31

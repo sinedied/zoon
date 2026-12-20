@@ -4,7 +4,7 @@ tempo 120
 steps 64
 tail 0.5
 track lead
-preset 64 64 0 150 0 128 0 0 128 0 128 180 0 128 100 255 0 0
+preset 64 64 0 150 0 0 0 0 128 0 128 180 0 128 100 255 0 0
 note 0  C3 3 100
 param sustain 48 4
 note 4  C3 3 100

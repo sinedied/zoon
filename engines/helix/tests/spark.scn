@@ -1,24 +1,24 @@
-# helix: a fixed specimen, frozen by its golden: the deepest bright excursion (+7.6 folds at each note's start), its
-# strands twisted (B swept down while A goes up), wide mutation. Repeated notes in the excursion zone at two coils,
-# then mutated, then held in the bend and mirror zones: a change to how genomes map fails here.
+# helix: a fixed specimen, frozen by its golden: the deepest bright sweep (+7.6 folds at each note's start), its
+# strands twisted (B swept down while A goes up), wide mutation. Repeated notes swept at two coils, then mutated, then
+# held in the bend and mirror zones: a change to how genomes map fails here.
 genome 5fba5558e6aa7866c1d9a1f7ffb733cb2e3f383f667905323d4761daad865fb9
 tempo 120
 steps 32
 tail 1.0
 track lead
-preset 100 80 0 70 40 80 0 0 128 0 128 180 0 128 100 255 0 0
+preset 100 80 255 70 40 0 0 0 128 0 128 180 0 128 100 255 0 0
 note 0  C3 2 100
 note 2  C3 2 100
 note 4  G3 2 100
 param p1 220 6
 note 6  C4 2 100
 note 8  C3 2 100
-param release 10 10
+param release 150 10
 note 10 C3 2 100
 note 12 E3 2 100
 note 14 G3 2 100
 param decay 160 16
-param release 128 16
+param release 0 16
 note 16 C3 7 100
 param sustain 100 24
 note 24 C4 7 120

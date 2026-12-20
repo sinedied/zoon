@@ -1,10 +1,11 @@
 # helix: coil (P1) and splice (P2) swept under a chord with pitch bends, then shape (sustain) and life (release) swept
-# through all their zones under a held chord, then every knob at 0 and at 255 on extreme notes.
+# through all their zones under a held chord, then every knob at 255 (attack: the sweep, instant) and at 0 on extreme
+# notes.
 tempo 120
 steps 48
 tail 1.0
 track chord
-preset 0 0 10 200 0 128 0 0 128 0 128 200 0 128 100 255 0 0
+preset 0 0 5 200 0 0 0 0 128 0 128 200 0 128 100 255 0 0
 sweep p1 0 255 0 16
 sweep p2 0 255 0 16
 note 0 C3 7 90
