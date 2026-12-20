@@ -25,6 +25,16 @@
       "decay": {
         "text": "First half changes decay, and no sustain. Second half changes release with sustain.",
         "zones": [{ "to": 127, "name": "pluck" }, { "to": 255, "name": "hold" }]
+      },
+      "sustain": {
+        "name": "shape",
+        "text": "Reshapes the folds, each zone from smooth to full.",
+        "zones": [
+          { "to": 63, "name": "bend" },
+          { "to": 127, "name": "sharp" },
+          { "to": 191, "name": "wrap" },
+          { "to": 255, "name": "crush" }
+        ]
       }
     }
   },
