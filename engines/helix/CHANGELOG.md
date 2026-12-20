@@ -1,5 +1,6 @@
 # helix changelog
 
+- **5**: sustain's four zones each alone from the sine fold (the mirror sharpened past the triangle fold, the sine fold crushed to 33 down to 3 levels), a new zone fades in, release's rhythm steps or glides.
 - **4**: lab tweaks only (unison, rhythm, mutation and the sweep). Same sound.
 - **3**: the sweep on attack's second half, release still at 0 then unison, mutation and rhythm, unison detuning the strands apart (no cancellation). Commit `f40e36d6`.
 - **2**: the double helix in a 5 KB slot: a sine root under two folded strands, coil, splice, shape and life.

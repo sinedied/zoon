@@ -1,7 +1,8 @@
 # helix: the sweep on attack's second half on repeated notes, then the life knob (release) through its zones, each
 # effect alone: unison on a held note (then back to still: strand A glides back onto the root), mutation on repeated
-# notes (drawn from the step and note while the sequencer plays), rhythm on held notes on the sequencer's bar and,
-# once it stops, on its own clock, then mutation while stopped (each note drawn from where that clock is).
+# notes (drawn from the step and note while the sequencer plays), the rhythm's steps then its glide on held notes on
+# the sequencer's bar and, once it stops, on its own clock, then mutation while stopped (each note drawn from where
+# that clock is).
 tempo 120
 steps 88
 tail 1.0

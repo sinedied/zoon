@@ -4,8 +4,9 @@
  *
  * The voice, a double helix: a sine root at the note, under two strands of folded waves. Strand A is a triangle at the
  * note (odd harmonics), strand B one at twice the note (even ones), both a quarter turn from the root, so they never
- * cancel it: every setting plays at about the same loudness. Each strand's triangle is bent (rounder or pinched),
- * folded k times and shaped: a sine fold, a mirror (triangle) fold, a wrap (sawtooth) or a crush (32 to 2 levels).
+ * cancel it: every setting plays at about the same loudness. Each strand's triangle is folded k times, a sine fold,
+ * and shaped by one of four effects: a bend (rounder or pinched), a mirror (the fold sharpened through a triangle
+ * fold), a wrap (sawtooth) or a crush (33 to 3 levels).
  * Unison detunes the strands apart, A up and B down, against the root. The host's ADSR, level, pan and velocity as
  * TE's engines (opz_voice_gains), velocity also on the folds.
  *
@@ -24,7 +25,8 @@
  *   15      velocity on the folds, 0..0.8 (neutral at 100)
  *   16..23  the rhythm: 16 steps of 0..15 (low nibble first)
  *   24      its rate (bits 0..2: 1/16, 1/16, 1/8, 1/16 triplets, 1/8, 1/4, 1/8 triplets, 1/32), the strands it moves
- *           (bits 3..4: A, B, both, both) and each step's shape (bits 5..6: decaying, decaying fast, held, rising)
+ *           (bits 3..4: A, B, both, both) and each step's shape when it steps (bits 5..6: decaying, decaying fast,
+ *           held, rising)
  *   25..28  mutation's seed
  *   29..31  unused (reserved)
  *
@@ -35,35 +37,40 @@
  *            start (the genome's direction and time), 0 to the genome's depth
  *   decay    0..127 pluck: decays while held and after (sustain 0, the release as long), 41 ms..5.6 s. 128..255 hold:
  *            full sustain, the knob sets the release, 5 ms..8 s
- *   sustain  shape, four zones: bend (sine fold, the bend to the genome's), mirror (the sine fold to a triangle fold),
- *            wrap (to a sawtooth fold), crush (the wrap at 32, 16, 8, 4 then 2 levels)
+ *   sustain  shape, four zones, each effect alone on the sine fold, 0 to full across its zone: bend (0..63, to the
+ *            genome's), mirror (64..127, sharpened through the triangle fold to mirror_end), wrap (128..191), crush
+ *            (192..255, none then 33, 17, 9, 5, 3 levels). A new zone fades the strands out and in (about 6 ms)
  *   release  life, still at 0, then three zones, each effect alone, 0 to full across its zone: unison (1..85, the
  *            detune to the genome's widest), mutation (86..170, each note a variant of coil, splice, shape and detune
  *            drawn from the genome's seed, the note and the step while the sequencer plays: a pattern repeats), rhythm
- *            (171..255, the genome's 16 steps on the folds, on the sequencer's bar, on its own clock when stopped)
+ *            (the genome's 16 steps on the folds, on the sequencer's bar, on its own clock when stopped: 171..212
+ *            stepping, each step's shape the genome's, 213..255 gliding, a smoothstep from each step's level to the
+ *            next one's)
  *
- * The signal, per voice and block: the genes and knobs set each strand's folds (ramped per sample), bend, shape and
- * gain. One strand loop serves both (A on the note, B on twice it, each detuned by unison) into a block buffer. Then the root (a parabola) and the host's envelope and gains in one pass: the envelope's level at the
- * block's end (its decay as coef^64, an attack or fade as 64 steps from the start), ramped with the gains. Above
- * 700 Hz a strand's folds fall toward one, above 1.5 kHz the wrap toward the mirror. The wrap and crush alias by
- * design (a floor near -80 dB under a held C5).
+ * The signal, per voice and block: the genes and knobs set each strand's folds (ramped per sample), shape and gain.
+ * Two strand loops serve both strands (A on the note, B on twice it, each detuned by unison) into a block buffer:
+ * one for bend, mirror and crush, one for the wrap. Then the root (a parabola) and the host's envelope and gains in
+ * one pass: the envelope's level at the block's end (its decay as coef^64, an attack or fade as 64 steps from the
+ * start), ramped with the gains. Above 700 Hz a strand's folds fall toward one, above 1.5 kHz the mirror and the wrap
+ * toward the sine fold. The wrap and crush alias by design (a floor near -80 dB under a held C5).
  *
- * Loudness (K-weighted, level 128, velocity 100): a 2 s line of sixteenths on lead, 30 random genomes, median -27.6
- * (TE's lead median -28.1), -28.4..-27.0. Held notes over 57 settings of every knob's zones and the sweep, 4 genomes:
- * medians -27.5..-23.1, a standard deviation of 1.5 dB: the strands never cancel the root, no gain control. The
- * presets: -1.5..+3.5 dB from TE's medians on their tracks.
+ * Loudness (K-weighted, level 128, velocity 100): a 2 s line of sixteenths on lead, 30 random genomes, median -27.0
+ * (TE's lead median -28.1), -27.5..-26.1. Held notes over 106 settings of every knob's zones and the sweep, 4 genomes:
+ * medians -28.1..-21.8 (the sharpest mirror 2 dB under the sine fold, 3 crush levels 1 dB over it), a standard
+ * deviation of 1.5 dB: the strands never cancel the root, no gain control. The presets: -2.0..+3.4 dB from TE's
+ * medians on their tracks.
  *
- * CPU (`opz cycles`): 140 cycles per sample per voice, worst block 151 (budget: target 150, sustained 167, one block
- * 188), the same for every genome (`--genomes 4`: within 0.3). In the rhythm zone 147, worst block 158: the bench's
- * tick callback divides (the OP-Z's likely costs less), read once a block and the step only when the tick wraps. The
- * soak's costliest render 159 (200,000 blocks, a random genome). About 47 a strand, 24 the root, envelope and gains,
- * 21 the block's set-up (built for size: 4 more than at -O2, for room in the slot). Built with -mspecld-anomaly and
+ * CPU (`opz cycles`): 125..136 cycles per sample per voice by shape zone (wrap 125, mirror 136), worst block 147
+ * (budget: target 150, sustained 167, one block 188), the same for every genome (`--genomes 4`: within 0.3). In the
+ * rhythm zone 142, worst block 153: the bench's tick callback divides (the OP-Z's likely costs less), read once a
+ * block and the step only when the tick wraps. The soak's costliest render 157 (200,000 blocks, a random genome).
+ * render's per-block setup is built for size, its sample loops apart at -O2. Built with -mspecld-anomaly and
  * -mcsync-anomaly (dev/docs/engines.md rule 10).
  *
  * Tweaks (plug.json, live in the lab, constants on the device): unison's detune range and strand B's share of it, the
- * rhythm's folds, scale-down and smoothing, mutation's four spreads, the sweep's and the swell's depths. Their
- * defaults are the numbers above. Any value baked into plug.json fits the slot (the split and the smoothing add code
- * only away from 100 and 0: 104 bytes free with both).
+ * rhythm's folds, scale-down and smoothing, mutation's four spreads, the sweep's and the swell's depths, the mirror's
+ * end. Their defaults are the numbers above. Any value baked into plug.json fits the slot (the split and the
+ * smoothing add code only away from 100 and 0: 36 bytes free with both).
  *
  * Every genome costs the same (the genes set coefficients and per-block choices, never the per-sample path) and keeps
  * the note's fundamental. The mapping is a promise to every unit's owner: once released, never change what a genome
@@ -105,7 +112,8 @@
 #define OUT_GAIN 0x26d3651c          /* the voice's loudness, x 4 (Q31 0.25 = 1.0): TE's median at level 128 */
 #define SWEEP    32896               /* attack's byte 128 as opz_param_u16: the sweep from there */
 #define ZONE1    21845               /* the life knob's byte 85 (opz_param_u16): unison up to it */
-#define ZONE2    43690               /* its byte 170: mutation up to it, then rhythm */
+#define ZONE2    43690               /* its byte 170: mutation up to it, then rhythm's steps */
+#define ZONE3    54612               /* between its bytes 212 and 213: rhythm's steps up to it, then the glide */
 
 static uint8_t s_g[OPZ_GENOME_BYTES];     /* the genome, copied at boot */
 static int16_t s_ka[5], s_kb[5];          /* the strands' folds at P1 0, 64, 128, 192, 255, Q15 / 16 */
@@ -120,6 +128,9 @@ typedef struct State {
     int32_t exc;           /* the sweep, Q15: 1 at a note's start, then falling */
     int32_t rs;            /* the rhythm's value, smoothed (rhythm_smooth), Q15: -1 at a note's start */
     uint32_t bp;           /* strand B's phase when unison_split isn't 100 */
+    int32_t shape[6];      /* the shape playing (bend A, bend B, c, m, mask, h), kept while a new zone waits */
+    uint8_t zone;          /* its zone */
+    uint8_t dip;           /* the declick's blocks left: 4, 3 fading out under the kept shape, 2, 1 opening */
     int16_t mut[4];        /* this note's mutation draw on coil, splice, shape and detune, -1..1 Q15 */
     int32_t accent;        /* velocity on the folds, Q14 */
     fract32 track_gain, amp;
@@ -205,7 +216,7 @@ void onNoteOff(int note, void *state)
 /* The rhythm's position in ticks within a bar (0..383): a clock of its own fed by the ticks (they run whether the
  * sequencer plays or not), put back on the sequencer's step and tick while it plays, at each step and when `sync`. Every
  * voice reads it each block: the first one moves it. */
-static int32_t clock_pos(int sync)
+static SETUP int32_t clock_pos(int sync)
 {
     int32_t tk = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TICK, 0));
     if (tk < 0 || tk > 23) tk = 0;
@@ -237,13 +248,20 @@ static COLD void start(State *s)
     s->cp = s->up = s->bp = 0;
     s->exc = Q15;
     s->rs = -1;
+    s->dip = 0;
+    s->shape[2] = 16384;
+    s->shape[4] = -1;
     s->ka = s->kb = INT32_MIN;
     s->fresh = 0;
 }
 
-/* The rhythm's value now, Q15 0..1: its step's level (gene 16..23) times the step's shape. A step of 3 x 2^n or 2^n
- * ticks (bits 0..2 of gene 24), divided without a division. */
-static int32_t rhythm(uint32_t rc)
+/* A rhythm step's level, Q15 0..1 (gene 16..23, low nibble first). */
+static inline int32_t level(int32_t n) { return ((s_g[16 + (n >> 1)] >> ((n & 1) << 2)) & 15) * 2184; }
+
+/* The rhythm's value now, Q15 0..1: its step's level times the step's shape (gene 24 bits 5..6), or with `glide` on
+ * a smoothstep (3f^2 - 2f^3) from it to the next step's, reached on that step. A step of 3 x 2^n or 2^n ticks (bits
+ * 0..2 of gene 24), divided without a division. */
+static SETUP int32_t rhythm(uint32_t rc, int glide)
 {
     static const uint8_t k_rate[8] = { 0x0b, 0x0b, 0x0c, 0x04, 0x0c, 0x0d, 0x05, 0x0a };   /* shift | three << 3 */
     int32_t p = clock_pos(0);
@@ -251,8 +269,11 @@ static int32_t rhythm(uint32_t rc)
     int32_t n = ((p >> sh) * mult) >> 16;
     int32_t fr = ((p - n * ((r & 8 ? 3 : 1) << sh)) * mult) >> (sh + 1);
     n &= 15;
-    int32_t v = ((s_g[16 + (n >> 1)] >> ((n & 1) << 2)) & 15) * 2184;
-    int32_t f = Q15 - fr;
+    int32_t v = level(n), f = Q15 - fr;
+    if (glide) {
+        int32_t f2 = M(fr, fr), ss = 3 * f2 - 2 * M(f2, fr);
+        return v + M(level((n + 1) & 15) - v, ss > Q15 ? Q15 : ss);
+    }
     switch ((rc >> 5) & 3) {
     case 0: return M(v, f);
     case 1: return M(v, M(f, f));
@@ -262,7 +283,7 @@ static int32_t rhythm(uint32_t rc)
 }
 
 /* min(1, from / inc) in Q15: how much of its folds a strand at inc keeps. */
-static int32_t keep(uint32_t inc, uint32_t from)
+static SETUP int32_t keep(uint32_t inc, uint32_t from)
 {
     if (inc <= from) return Q15;
     int32_t k = (int32_t)opz_mul_u32_shr16(from >> 12, opz_div_one_by(inc >> 12));
@@ -273,7 +294,7 @@ static int32_t keep(uint32_t inc, uint32_t from)
  * the decay), from 128 it holds (full sustain) and sets the release. Attack below 128 sets the attack, from 128 it's
  * instant (the knob is the sweep's). Squared halves, indexes into the host's tables (dev/docs/host.md "Envelope"):
  * attack 1 ms..4 s, a pluck 41 ms..5.6 s, a release 5 ms..8 s (T60). */
-static inline void envelope(ADSR *env, const uint32_t *params)
+static SETUP void envelope(ADSR *env, const uint32_t *params)
 {
     uint32_t a = (params[OPZ_P_ATTACK] & 0x7fffffffu) >> 23, d = (params[OPZ_P_DECAY] & 0x7fffffffu) >> 23;
     uint32_t ia = a < 128 ? (a * a * 72) >> 14 : 0, dw, sw, rw;
@@ -289,12 +310,16 @@ static inline void envelope(ADSR *env, const uint32_t *params)
     s_cb->updateParametersADSR(env, ia << 24, dw, sw, rw);
 }
 
+/* A strand's gain at a splice phase (a quarter turn per unit): its sine times the strands' together, Q15. */
+static SETUP __attribute__((noinline)) int32_t gain(uint32_t phase) { return opz_mul_q31(opz_sine(phase), STRANDS) >> 16; }
+
 /* The triangle of a phase in Q15: 0 at 0, +1 at a quarter turn (the saturating abs keeps the peak). */
 static inline int32_t tri15(uint32_t p) { return (opz_abs_q31((int32_t)(p + 0x40000000u)) - 0x40000000) >> 15; }
 
-/* One strand's block, added into s_buf (Q31): its triangle bent (z = t + bend t (1 - |t|)), folded (k folds: a quarter turn of the fold's phase per unit of z k) and shaped. Zones 0
- * and 1: the sine fold T + c T (1 - T^2) (c 0.5) to a triangle fold (c 0). Zones 2 and 3: the triangle fold toward the
- * wrap by m, crushed (mid-rise: (y & mask) + h). Both strands share it (not inlined: one copy of its loops). */
+/* One strand's block, added into s_buf (Q31): its triangle bent (z = t + bend t (1 - |t|)), folded (k folds: a quarter
+ * turn of the fold's phase per unit of z k) and shaped. Loop A (shape zones bend, mirror and crush): the fold
+ * T + c T (1 - T^2) (c 0.5 a sine fold, 0 a triangle fold, below it sharper), crushed (mid-tread: (y + h) & mask, 0
+ * stays 0). Loop B (wrap): the sine fold toward the wrap by m. Both strands share it (not inlined: one copy). */
 typedef struct Strand {
     uint32_t p, dp;            /* the strand's phase (a quarter turn from the root's) and its increment */
     int32_t k, dk;             /* its folds (Q31 / 16) and their step per sample */
@@ -306,27 +331,26 @@ static int32_t s_buf[OPZ_BLOCK_FRAMES];   /* one voice's block before the envelo
 static HOT void strand(const Strand *st)
 {
     uint32_t p = st->p, dp = st->dp;
-    int32_t k = st->k, dk = st->dk, bend = st->bend, g = st->g;
+    int32_t k = st->k, dk = st->dk, g = st->g;
     int32_t *b = s_buf;
-    if (!st->m && st->mask == -1) {
-        int32_t c = st->c;
+    if (!st->m) {
+        int32_t bend = st->bend, c = st->c, mask = st->mask, h = st->h;
         for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
             int32_t t = tri15(p);
             int32_t z = t + M(bend, M(t, Q15 - (t ^ (t >> 31))));
             int32_t T = tri15((uint32_t)opz_mul16(z, k >> 16) << 3);
-            b[i] += opz_mul16(T + M(c, M(T, Q15 - M(T, T))), g);
+            int32_t y = (T + M(c, M(T, Q15 - M(T, T))) + h) & mask;
+            b[i] += opz_mul16(y > Q15 ? Q15 : y, g);
             p += dp;
             k += dk;
         }
     } else {
-        int32_t m = st->m, mask = st->mask, h = st->h;
+        int32_t m = st->m;
         for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
-            int32_t t = tri15(p);
-            int32_t z = t + M(bend, M(t, Q15 - (t ^ (t >> 31))));
-            uint32_t u = (uint32_t)opz_mul16(z, k >> 16) << 3;
+            uint32_t u = (uint32_t)opz_mul16(tri15(p), k >> 16) << 3;
             int32_t T = tri15(u), W = (int32_t)(u << 1) >> 16;
-            int32_t y = T + (opz_mul16(m, (W - T) >> 1) >> 15);
-            b[i] += opz_mul16((y & mask) + h, g);
+            int32_t S = T + (M(T, Q15 - M(T, T)) >> 1);
+            b[i] += opz_mul16(S + (opz_mul16(m, (W - S) >> 1) >> 15), g);
             p += dp;
             k += dk;
         }
@@ -365,10 +389,14 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     /* the sweep's depth (attack's second half) and the life knob's zones (release: 0 still, then unison, mutation and
      * rhythm, each alone, 0..1 in its third), Q15 */
     int32_t ed = clamp(opz_param_u16(params[OPZ_P_ATTACK]) - SWEEP, 0, Q15);
-    int32_t y = opz_param_u16(params[OPZ_P_RELEASE]), ud = 0, md = 0, rd = 0;
+    int32_t y = opz_param_u16(params[OPZ_P_RELEASE]), ud = 0, md = 0, rd = 0, glide = 0;
     if (y <= ZONE1) ud = y + (y >> 1);
     else if (y <= ZONE2) md = (y - ZONE1) + ((y - ZONE1) >> 1);
-    else rd = (y - ZONE2) + ((y - ZONE2) >> 1);
+    else if (y <= ZONE3) rd = (y - ZONE2) * 3;
+    else {
+        rd = clamp((y - ZONE3) * 3, 0, Q15);
+        glide = 1;
+    }
     uint32_t sp = g[13] ? g[13] : 0x27;                  /* mutation's spreads: something always mutates */
     int32_t mc = M(s->mut[0], md), ms = M(s->mut[1], md), mx = M(s->mut[2], md), mt = M(s->mut[3], md);
 
@@ -412,7 +440,7 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     /* rhythm: the genome's steps on the strands it moves, folds added on the beat or the folds scaled down by it */
     if (rd) {
         uint32_t rc = g[24], tg = (rc >> 3) & 3;
-        int32_t r = rhythm(rc);
+        int32_t r = rhythm(rc, glide);
         if (opz_tweak(OPZ_TWEAK_RHYTHM_SMOOTH) > 0) {
             int32_t a = 475545 / opz_tweak(OPZ_TWEAK_RHYTHM_SMOOTH);   /* 1 / its time in blocks, Q15 */
             if (s->rs < 0) s->rs = r;
@@ -436,55 +464,66 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     kb = clamp((kb * s->accent) >> 14, 0, Q15);
     ka = (FOLD + M(ka - FOLD, keep(inc, F_FOLD))) << 16;
     kb = (FOLD + M(kb - FOLD, keep(inc << 1, F_FOLD))) << 16;
+
+    /* shape (mutated): four zones, each alone from the sine fold, 0 to full: bend (the genome's), mirror (the sine fold
+     * sharpened through the triangle fold to mirror_end), wrap, crush (33, 17, 9, 5 then 3 levels). The mirror and the
+     * wrap fall back above 1.5 kHz */
+    int32_t x = clamp(opz_param_u16(params[OPZ_P_SUSTAIN]) + ((mx * (int32_t)((sp >> 4) & 3) * SPREAD(MUT_SHAPE)) >> 15),
+                      0, 65535);
+    int32_t zone = x >> 14, z = (x & 0x3fff) << 1, lv = zone == 3 ? (z * 6) >> 15 : 0;
+    /* the declick: a new zone waits, the folds going to 0 (silent) over two blocks under the old shape kept in the
+     * voice, then opening over two more under the new one (a crush level steps as it is: its own edges hide it) */
     if (s->ka == INT32_MIN) {
         s->ka = ka;
         s->kb = kb;
+        s->zone = (uint8_t)zone;
+    }
+    if (zone != s->zone) {
+        s->zone = (uint8_t)zone;
+        if (s->dip < 3) s->dip = 4;
+    }
+    int32_t spare[6], *sh = s->dip > 2 ? spare : s->shape;   /* bend A, bend B, c, m, mask, h */
+    sh[0] = sh[1] = sh[3] = sh[5] = 0;
+    sh[2] = 16384;
+    sh[4] = -1;
+    if (zone == 0) {
+        int32_t n10 = g[10] & 15, bd = 13107 + (n10 & 7) * 2809;
+        sh[0] = M(n10 & 8 ? -bd : bd, z);
+        n10 = g[10] >> 4;
+        bd = 13107 + (n10 & 7) * 2809;
+        sh[1] = M(n10 & 8 ? -bd : bd, z);
+    } else if (zone == 1) {
+        int32_t span = 16384 - opz_tweak(OPZ_TWEAK_MIRROR_END) * 16384 / 100;
+        sh[2] = 16384 - M(M(z, keep(inc, F_WRAP)), span > Q15 ? Q15 : span);
+    } else if (zone == 2) {
+        sh[3] = M(z, keep(inc, F_WRAP));
+    } else if (lv) {
+        sh[4] = -(1 << (10 + lv));
+        sh[5] = 1 << (9 + lv);
+    }
+    if (s->dip) {
+        int d = s->dip--;
+        if (d == 3) ka = kb = 0;
+        else if (d != 1) {
+            ka >>= 1;
+            kb >>= 1;
+        }
     }
     int32_t dka = (ka - s->ka) >> 6, dkb = (kb - s->kb) >> 6;
-
-    /* shape (mutated): bend, sine fold to mirror, to wrap, crushed */
-    int32_t x = clamp(opz_param_u16(params[OPZ_P_SUSTAIN]) + ((mx * (int32_t)((sp >> 4) & 3) * SPREAD(MUT_SHAPE)) >> 15),
-                      0, 65535);
-    int32_t zone = x >> 14, z = (x & 0x3fff) << 1;
-    int32_t bf = zone ? Q15 : z, c = 16384, m = 0, mask = -1, hh = 0;
-    if (zone == 1) c = 16384 - (z >> 1);
-    if (zone >= 2) {
-        c = 0;
-        m = zone == 2 ? z : Q15;
-    }
-    if (zone == 3) {
-        int b = 11 + ((z * 5) >> 15);
-        mask = -(1 << b);
-        hh = 1 << (b - 1);
-    }
-    m = M(m, keep(inc, F_WRAP));
-    int32_t n10 = g[10] & 15, bend_a = 13107 + (n10 & 7) * 2809, bend_b;
-    if (n10 & 8) bend_a = -bend_a;
-    n10 = g[10] >> 4;
-    bend_b = 13107 + (n10 & 7) * 2809;
-    if (n10 & 8) bend_b = -bend_b;
-    bend_a = M(bend_a, bf);
-    bend_b = M(bend_b, bf);
 
     /* splice (mutated): the genome's curve, equal power */
     int32_t t2 = clamp(opz_param_u16(params[OPZ_P_P2]) + ((ms * (int32_t)((sp >> 2) & 3) * SPREAD(MUT_SPLICE)) >> 15),
                        0, 65535);
     int32_t mid = 6554 + g[11] * 77, th;
     th = t2 < 32768 ? M(t2, mid) : mid + M((t2 - 32768) << 1 > Q15 ? Q15 : (t2 - 32768) << 1, Q15 - mid);
-    int32_t ga = opz_mul_q31(opz_sine(((uint32_t)th << 15) + 0x40000000u), STRANDS) >> 16;
-    int32_t gb = opz_mul_q31(opz_sine((uint32_t)th << 15), STRANDS) >> 16;
+    int32_t ga = gain(((uint32_t)th << 15) + 0x40000000u), gb = gain((uint32_t)th << 15);
 
     /* the envelope's level at the block's end (its decay as coef^64, its attack or fade as 64 steps from the start),
      * times the gains: one ramp each side */
     fract32 dl, dr;
     opz_voice_gains(&s->gains, params, s->amp, opz_key_gain(inc), &dl, &dr);
     fract32 level = OPZ_ADSR_LEVEL(env), coef = OPZ_ADSR_COEF(env), step = OPZ_ADSR_STEP(env);
-    coef = opz_mul_q31(coef, coef);
-    coef = opz_mul_q31(coef, coef);
-    coef = opz_mul_q31(coef, coef);
-    coef = opz_mul_q31(coef, coef);
-    coef = opz_mul_q31(coef, coef);
-    coef = opz_mul_q31(coef, coef);
+    for (int i = 0; i < 6; i++) coef = opz_mul_q31(coef, coef);   /* coef^64 */
     fract32 l3 = opz_mul_q31(opz_mul_q31(level, level), level);
     fract32 end = opz_add_q31(opz_mul_q31(level, coef), opz_shl_q31(opz_mul_q31(ONE - l3, step), 6));
     if (end < 0) end = 0;
@@ -502,11 +541,11 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     st.dp = uinc;
     st.k = s->ka;
     st.dk = dka;
-    st.bend = bend_a;
-    st.c = c;
-    st.m = m;
-    st.mask = mask;
-    st.h = hh;
+    st.bend = s->shape[0];
+    st.c = s->shape[2];
+    st.m = s->shape[3];
+    st.mask = s->shape[4];
+    st.h = s->shape[5];
     st.g = ga;
     strand(&st);
     int32_t split = opz_tweak(OPZ_TWEAK_UNISON_SPLIT);
@@ -522,7 +561,7 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     }
     st.k = s->kb;
     st.dk = dkb;
-    st.bend = bend_b;
+    st.bend = s->shape[1];
     st.g = gb;
     strand(&st);
 
