@@ -2,7 +2,7 @@
   "name": "final",
   "kind": "fx",
   "master": true,
-  "summary": "Mastering chain in one knob, from gentle polish to loud and dense.",
+  "summary": "Last stop before release, from gentle polish to radio loud.",
   "memoryslot": 76,
   "engine_version": 2,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
