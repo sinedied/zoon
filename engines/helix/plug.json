@@ -13,6 +13,11 @@
     "parameter_names": ["coil", "splice"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "genetically unique",
+    "p1": { "text": "Fold amount, along your unit's own curve." },
+    "p2": { "text": "Mix of the two strands, hollow to an octave up." }
+  },
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
   "tweaks": [
     {
