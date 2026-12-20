@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "Double helix of folded waves, coded in your OP-Z's DNA. No other unit shares its tone, sweep, mutations or rhythm.",
   "memoryslot": 80,
-  "engine_version": 6,
+  "engine_version": 7,
   "plug": {
     "id": 62923,
-    "version": 6,
+    "version": 7,
     "name": "helix",
     "trackmask": 240,
     "flags": 0,
@@ -182,6 +182,39 @@
       "max": 100,
       "unit": "%",
       "description": "the mirror zone's fold at full: 100 the sine fold, 0 the triangle fold, -100 sharpest"
+    },
+    {
+      "name": "fold_limit",
+      "default": 725,
+      "min": 200,
+      "max": 4000,
+      "unit": "Hz",
+      "description": "the highest pitch at which a strand keeps 4 folds: past folds x pitch^2 there, they fall toward one (16 folds from half of it)"
+    },
+    {
+      "name": "mirror_limit",
+      "default": 1500,
+      "min": 200,
+      "max": 20000,
+      "unit": "Hz",
+      "description": "the fold rate (folds x pitch) above which the mirror falls back toward the sine fold, as (limit / rate)^2"
+    },
+    {
+      "name": "wrap_limit",
+      "default": 4000,
+      "min": 1000,
+      "max": 20000,
+      "unit": "Hz",
+      "description": "the fold rate above which the wrap falls back toward the sine fold, as (limit / rate)^2"
+    },
+    {
+      "name": "wrap_soft",
+      "default": 28,
+      "min": 10,
+      "max": 80,
+      "unit": "samples",
+      "decimals": 1,
+      "description": "the width of each of the wrap's rounded jumps: wider is cleaner and darker"
     }
   ],
   "genome": true
