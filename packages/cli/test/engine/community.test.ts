@@ -8,7 +8,16 @@ import { loadEngine } from "../../src/engine/engine-dir.ts";
 import { readEngineStatus } from "../../src/engine/engine-status.ts";
 import { move, planMove } from "../../src/engine/move.ts";
 import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";
+import {
+  CURRENT_SDK,
+  forVerification,
+  publicationProblem,
+  sdkDigest,
+  snapshot,
+  workingSdk,
+} from "../../src/engine/sdk.ts";
 import { codeProblems, identityProblems, zoonStep } from "../../src/engine/verify.ts";
+import { buildDistWasm, buildWasm } from "../../src/engine/wasm.ts";
 import { fakeCommunity, fakeRoot, removeScratch } from "./helpers.ts";
 
 const root = fakeRoot("community");
@@ -62,6 +71,63 @@ describe("opz community move", () => {
     mkdirSync(join(root, "internal/engines"), { recursive: true });
     scaffold(planScaffold({ name: "secret", kind: "fx", into: join(root, "internal/engines") }, root), root);
     expect(() => planMove({ dir: join(root, "internal/engines/secret") }, root)).toThrow(/private engine/);
+  });
+});
+
+describe("release SDKs", () => {
+  it("keeps every published snapshot intact and the latest one in sync with the development SDK", () => {
+    for (let v = 1; v <= CURRENT_SDK; v++) expect(() => snapshot(v)).not.toThrow();
+    expect(sdkDigest(snapshot(CURRENT_SDK))).toBe(sdkDigest(workingSdk));
+  });
+
+  it("requires a known pin on community releases, never picks one by guessing", () => {
+    const local = fakeRoot("pins");
+    try {
+      fakeCommunity(local);
+      const plan = planScaffold({ name: "unpin", kind: "fx", range: "community" }, local);
+      scaffold(plan, local);
+      const e = loadEngine(plan.dest);
+      expect(() => forVerification(e, local)).toThrow(/missing sdk_version/);
+      expect(publicationProblem(e, local)).toMatch(/sdk_version/);
+      e.manifest.sdk_version = CURRENT_SDK + 1;
+      expect(() => forVerification(e, local)).toThrow(/Unknown sdk_version/);
+      e.manifest.sdk_version = 1;
+      expect(forVerification(e, local).sdk).toEqual(snapshot(1));
+      expect(publicationProblem(e, local)).toContain(`sdk_version to ${CURRENT_SDK}`);
+      expect(buildDistWasm(e)).toMatchObject({ ok: false, log: expect.stringContaining("sdk_version") });
+      expect(buildWasm(e, join(e.dir, "dist", `${e.name}.wasm`)).ok).toBe(false);
+      expect(existsSync(join(e.dir, "dist"))).toBe(false);
+    } finally {
+      removeScratch(local);
+    }
+  });
+
+  it("selects per engine without changing development builds or unpinned zoon engines", () => {
+    const local = fakeRoot("mixed");
+    try {
+      const dirs = [1, CURRENT_SDK, undefined].map((sdk_version, i) => {
+        const plan = planScaffold({ name: `voice${i}`, kind: "synth" }, local);
+        scaffold(plan, local);
+        const path = join(plan.dest, "plug.json");
+        writeFileSync(path, JSON.stringify({ ...json(path), sdk_version }));
+        return plan.dest;
+      });
+      const old = loadEngine(dirs[0], true);
+      const latest = loadEngine(dirs[1], true);
+      expect(old.sdk).toEqual(snapshot(1));
+      expect(latest.sdk).toEqual(snapshot(CURRENT_SDK));
+      expect(loadEngine(dirs[2], true).sdk).toEqual(workingSdk);
+      expect(loadEngine(dirs[0]).sdk).toEqual(workingSdk);
+      expect(old.build).not.toBe(loadEngine(dirs[0]).build);
+      expect(publicationProblem(loadEngine(dirs[2]), local)).toBeUndefined();
+      expect(publicationProblem(loadEngine(dirs[0]), local)).toMatch(/sdk_version/);
+      const file = join(old.dir, "voice0.c");
+      writeFileSync(file, `#if __has_include("opz_genome.h")\n#error not SDK 1\n#endif\n${readFileSync(file, "utf8")}`);
+      expect(codeProblems(old)).toEqual([]);
+      expect(codeProblems(loadEngine(old.dir)).join()).toMatch(/preprocessor failed/);
+    } finally {
+      removeScratch(local);
+    }
   });
 });
 

@@ -7,16 +7,17 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { engineNameProblem, slotClassOf, slotWindow } from "@zoon/core";
 import { checkRelease } from "../commands/catalog.ts";
 import { engineFolders, readAllAllocations, readAllocations } from "./allocations.ts";
 import { type EngineDir, readJson } from "./engine-dir.ts";
 import { engineRange, rangeProblems } from "./ranges.ts";
+import { forVerification } from "./sdk.ts";
 import { writeTweakHeader } from "./tweaks.ts";
-import { exists, paths, ROOT, rel } from "./util.ts";
-import { buildDistWasm, distWasmPath, pinnedWasiSdk, wasmToolchain } from "./wasm.ts";
+import { exists, paths, ROOT, rel, UsageError } from "./util.ts";
+import { buildWasm, distWasmPath, pinnedWasiSdk, playerLinks, wasmPath, wasmToolchain } from "./wasm.ts";
 
 export type VerifyStatus = "ok" | "fail" | "warn" | "skip";
 
@@ -29,6 +30,7 @@ export interface VerifyStep {
 export interface VerifySummary {
   /** zoon's commit verify ran with. */
   zoon?: string;
+  sdkVersion?: number;
   slot: number;
   classKb: number;
   plugId: number;
@@ -150,7 +152,7 @@ export function codeProblems(e: EngineDir): string[] {
     const cc = process.env.CC || "cc";
     const r = spawnSync(
       cc,
-      ["-E", "-P", "-std=c11", "-ffreestanding", "-I", paths().include, "-I", e.dir, "-I", gen, join(e.dir, f)],
+      ["-E", "-P", "-std=c11", "-ffreestanding", "-I", e.sdk.include, "-I", e.dir, "-I", gen, join(e.dir, f)],
       { encoding: "utf8", maxBuffer: 1 << 26 },
     );
     if (r.status !== 0) {
@@ -172,9 +174,9 @@ interface Run {
   text: string;
 }
 
-/** Runs an opz command with --json. */
+/** All verification subprocesses resolve the same engine's pin, not the development SDK. */
 function opz(args: string[], root: string): Run {
-  const r = spawnSync(process.execPath, [join(root, "packages/cli/src/cli.ts"), ...args, "--json"], {
+  const r = spawnSync(process.execPath, [join(root, "packages/cli/src/cli.ts"), ...args, "--release-sdk", "--json"], {
     encoding: "utf8",
     maxBuffer: 1 << 28,
     cwd: root,
@@ -223,7 +225,7 @@ export function zoonStep(root = ROOT, fetch = !process.env.CI): { step: VerifySt
 }
 
 /** Verifies one community engine. */
-export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyReport {
+export function verifyEngine(engine: EngineDir, opts: VerifyOptions = {}): VerifyReport {
   const root = opts.root ?? ROOT;
   const device = opts.device ?? true;
   const steps: VerifyStep[] = [];
@@ -233,7 +235,7 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
       status: problems.length ? "fail" : warnings.length ? "warn" : "ok",
       detail: [...problems, ...warnings.map((w) => `warning: ${w}`)].join("\n") || ok,
     });
-  const m = e.manifest;
+  const m = engine.manifest;
   const zoon = zoonStep(root, opts.fetch);
   steps.push(zoon.step);
   const summary: VerifySummary = {
@@ -244,9 +246,20 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
     version: m.plug.version,
     ...(m.author ? { author: m.author } : {}),
   };
-  const ident = identityProblems(e, root);
+  const ident = identityProblems(engine, root);
   add("identity", ident, [], `slot ${m.memoryslot} (${summary.classKb} KB), plug id ${m.plug.id}, ${m.name}`);
-  if (ident[0]?.startsWith("not a community engine")) return { name: e.name, dir: e.dir, ok: false, steps, summary };
+  const failed = { name: engine.name, dir: engine.dir, ok: false, steps, summary };
+  if (ident[0]?.startsWith("not a community engine")) return failed;
+  let e: EngineDir;
+  try {
+    e = forVerification(engine, root);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    add("sdk", [err.message]);
+    return failed;
+  }
+  summary.sdkVersion = m.sdk_version;
+  add("sdk", [], [], `release SDK ${m.sdk_version}`);
   add("code", codeProblems(e), [], "SDK headers and its own files, no host asm");
 
   const tc = opts.toolchain ? ["--toolchain", opts.toolchain] : [];
@@ -300,7 +313,9 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
         "dist",
         dist.equals(built)
           ? []
-          : [`dist/${e.name}.engine differs from a fresh build of its source: rebuild it (opz build, opz catalog)`],
+          : [
+              `dist/${e.name}.engine differs from a fresh build with SDK ${m.sdk_version}. Check the release source and sdk_version before publishing an update.`,
+            ],
         [],
         `dist/${e.name}.engine is a fresh build's, byte for byte`,
       );
@@ -315,7 +330,7 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
       "crashcheck",
       cc.code === 0 && errors === 0
         ? []
-        : [cc.json ? `${errors} errors (opz crashcheck ${dir} --full)` : cc.text.slice(-2000)],
+        : [cc.json ? `${errors} errors (opz crashcheck ${dir} --full --release-sdk)` : cc.text.slice(-2000)],
       warnings ? [`${warnings} warnings`] : [],
       `0 errors, ${warnings} warnings`,
     );
@@ -338,24 +353,31 @@ export function verifyEngine(e: EngineDir, opts: VerifyOptions = {}): VerifyRepo
       detail:
         cy.code !== 0
           ? cy.json
-            ? `${figures}: over its budget or crashed (opz cycles ${dir})`
+            ? `${figures}: over its budget or crashed (opz cycles ${dir} --release-sdk)`
             : cy.text.slice(-2000)
           : summary.cpu?.verdict === "tight"
             ? `${figures}: little headroom`
             : figures,
     });
 
-    const loops = spawnSync(process.execPath, [join(root, ".agents/skills/opz-engine/scripts/loops.ts"), e.dir], {
-      encoding: "utf8",
-      env: { ...process.env, ...(opts.toolchain ? { OPZ_BFIN_TOOLCHAIN: opts.toolchain } : {}) },
-    });
+    const loops = spawnSync(
+      process.execPath,
+      [join(root, ".agents/skills/opz-engine/scripts/loops.ts"), join(e.build, `${e.name}.elf`)],
+      {
+        encoding: "utf8",
+        env: { ...process.env, ...(opts.toolchain ? { OPZ_BFIN_TOOLCHAIN: opts.toolchain } : {}) },
+      },
+    );
     const listed = (loops.stdout || "").trim();
     steps.push({
       step: "loops",
       status: loops.status === 0 && !/store beside another access/.test(listed) ? "ok" : "warn",
-      detail: listed
-        ? `review each (stores beside another access, loops with a multiply):\n${listed}`
-        : "nothing to review",
+      detail:
+        loops.status !== 0
+          ? loops.stderr || "loop inspection failed"
+          : listed
+            ? `review each (stores beside another access, loops with a multiply):\n${listed}`
+            : "nothing to review",
     });
   } else if (!device) {
     for (const step of ["dist", "crashcheck", "cycles", "loops"])
@@ -381,10 +403,11 @@ function wasmStep(e: EngineDir, root: string): VerifyStep {
   let detail = `dist/${e.name}.wasm is a fresh build's with ${tc?.name ?? "this toolchain"}, byte for byte`;
   let status: VerifyStatus = "ok";
   try {
-    const b = buildDistWasm(e);
+    const links = playerLinks(e);
+    const b = buildWasm(e, wasmPath(e, links), links);
     if (!b.ok)
       return { step: "wasm", status: "warn", detail: `no fresh build to compare: ${b.log.split("\n").at(-1)}` };
-    const same = readFileSync(file).equals(before);
+    const same = readFileSync(b.wasm).equals(before);
     if (!pinned) {
       status = "warn";
       detail =
@@ -392,13 +415,11 @@ function wasmStep(e: EngineDir, root: string): VerifyStep {
         `${reference}: install it (dev/toolchain/wasi-sdk.sh), then opz catalog ${rel(e.dir)}`;
     } else if (!same) {
       status = "warn";
-      detail = `dist/${e.name}.wasm differs from a fresh build with ${reference}, CI's: opz catalog ${rel(e.dir)}`;
+      detail = `dist/${e.name}.wasm differs with ${reference} and the current player host. Check host and linked source changes.`;
     }
   } catch (err) {
     status = "warn";
     detail = `no fresh build to compare: ${(err as Error).message}`;
-  } finally {
-    writeFileSync(file, before);
   }
   return { step: "wasm", status, detail };
 }
@@ -419,6 +440,7 @@ export function markdown(r: VerifyReport): string {
   const rows: [string, string][] = [
     ["Engine", `\`${r.name}\`${s.author ? ` by @${s.author}` : ""}`],
     ...(s.zoon ? [["Verified with zoon", `\`${s.zoon}\``] as [string, string]] : []),
+    ...(s.sdkVersion !== undefined ? [["Release SDK", String(s.sdkVersion)] as [string, string]] : []),
     ["Version", String(s.version)],
     ["Memory slot", `${s.slot} (${s.classKb} KB)`],
     ["Plug id", String(s.plugId)],

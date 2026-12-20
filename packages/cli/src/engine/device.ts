@@ -17,22 +17,7 @@ import type { EngineDir } from "./engine-dir.ts";
 import { hangTraps } from "./static-checks.ts";
 import type { Toolchain } from "./toolchain.ts";
 import { writeTweakHeader } from "./tweaks.ts";
-import { paths, runOrThrow } from "./util.ts";
-
-export const BFIN_CFLAGS = [
-  "-std=c11",
-  "-O2",
-  "-Wall",
-  "-Wextra",
-  "-mcpu=bf592-none", // the classic Blackfin ISA without silicon-anomaly workarounds (the BF70x runs it)
-  "-ffreestanding",
-  "-fno-builtin",
-  "-fno-common",
-  "-fno-asynchronous-unwind-tables",
-  "-ffunction-sections",
-  "-fdata-sections",
-];
-export const BFIN_LDFLAGS = ["-nostdlib", "-nostartfiles", "-Wl,--gc-sections", "-Wl,--no-undefined"];
+import { runOrThrow } from "./util.ts";
 
 export interface SectionSizes {
   exports: number;
@@ -79,7 +64,7 @@ export function deviceBuild(
   const ld = join(outDir, "engine.ld");
   writeFileSync(
     ld,
-    readFileSync(paths().linkerScript, "utf8")
+    readFileSync(e.sdk.linkerScript, "utf8")
       .replaceAll("@BASE@", `0x${window.base.toString(16)}`)
       .replaceAll("@SIZE@", `0x${window.size.toString(16)}`),
   );
@@ -94,17 +79,17 @@ export function deviceBuild(
   runOrThrow(
     tc.gcc,
     [
-      ...BFIN_CFLAGS,
+      ...e.sdk.cflags,
       ...cflags,
       "-I",
-      paths().include,
+      e.sdk.include,
       "-I",
       e.dir,
       "-I",
       gen,
       ...defines.map((d) => `-D${d}`),
       ...e.sources,
-      ...BFIN_LDFLAGS,
+      ...e.sdk.ldflags,
       "-T",
       ld,
       `-Wl,-Map,${out("map")}`,

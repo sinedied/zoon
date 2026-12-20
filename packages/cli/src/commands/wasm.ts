@@ -19,7 +19,7 @@ Writes <engine-dir>/build/wasm/<name>.wasm. Needs clang with wasm32, wasm-ld and
   --fx2 DIR        offers there (trackmask 0x100 / 0x200), not the engine built; adds +fx1-<name>, +fx2-<name>
   -o, --out FILE   write the module there
   --dist           the app player's module, committed beside the released binary: dist/<name>.wasm (an effect
-                   with ${PLAYER_SOURCE} linked in as its source); opz catalog writes it too
+                   with ${PLAYER_SOURCE} linked in as its source). Pinned releases need the current SDK, as for opz catalog
   --json           print { ok, wasm, log } as JSON
 
 exit: 0 built, 1 compile or link failed, 2 usage, 3 no WebAssembly toolchain`;

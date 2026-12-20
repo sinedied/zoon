@@ -1,6 +1,6 @@
 // Lists an engine's hardware loops whose instructions store to memory beside another memory access (the pattern that
 // froze the OP-Z with buffer v6–v14 when the store goes to external memory: the pool, statics, per-voice memory).
-// Usage: node loops.ts <name|engines/name|dir>... (reads <dir>/build/<name>.elf: run `opz build` first).
+// Usage: node loops.ts <name|engines/name|dir|file.elf>... (a folder uses <dir>/build/<name>.elf).
 // Each hit names its function, the loop, the instruction (LB: the loop's last) and the stored-to register: confirm
 // in the source whether that register points into external memory (fix it) or L1 (in, out, the stack: fine).
 // It also lists every hardware loop with a multiply (`R0 *= R1`, `R0 = R0.L * R1.L`, the accumulators): the hang trap,
@@ -51,8 +51,8 @@ function rowsOf(elf: string): Row[] {
 
 function scan(arg: string): number {
   const dir = existsSync(arg) ? resolve(arg) : join(ROOT, "engines", arg);
-  const name = basename(dir);
-  const elf = join(dir, "build", `${name}.elf`);
+  const name = basename(dir, ".elf");
+  const elf = dir.endsWith(".elf") ? dir : join(dir, "build", `${name}.elf`);
   if (!existsSync(elf)) {
     console.error(`${name}: no ${elf} (run npm run opz -- build ${dir})`);
     return 2;
@@ -93,7 +93,7 @@ function scan(arg: string): number {
 
 const args = process.argv.slice(2);
 if (!args.length) {
-  console.error("usage: node loops.ts <name|engines/name|dir>...");
+  console.error("usage: node loops.ts <name|engines/name|dir|file.elf>...");
   process.exit(2);
 }
 if (!existsSync(OBJDUMP)) {

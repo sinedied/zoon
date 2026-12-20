@@ -38,7 +38,8 @@ opz community verify: the gate a community engine passes before it is published,
               no TE engine's nor zoon's
   code        it includes only the SDK's headers, freestanding C headers and its own files, no asm outside
               #if defined(__bfin__), no file of another kind in its folder
-  build       the device build into its slot (the hang trap included)
+  sdk         plug.json's required sdk_version, used for the engine only. The compiler, host and checks stay current
+  build       the device build into its slot (the hang trap included), isolated in build/verify/
   release     opz catalog's checks (doc, icon, README, presets, author, status row with its CPU) and a CHANGELOG.md
   check       the manifest, every scenario in the simulator, the goldens
   dist        dist/<name>.engine is byte for byte a fresh build of its source

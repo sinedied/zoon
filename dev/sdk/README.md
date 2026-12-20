@@ -12,7 +12,26 @@ The C side of zoon's engines: the headers, four templates, the linker script and
 | [include/opz_genome.h](include/opz_genome.h) | A genome engine's 32 bytes, different on every OP-Z (plug.json `"genome": true`): the block the install fills with a hash of the unit's serial number ([engines.md § Genome engines](../docs/engines.md#genome-engines)) |
 | [templates/](templates/) | `synth`, `drum`, `fx`, and `master` (an in-place effect for the master track, `opz new --master`): `engine.c`, `plug.json`, `presets.json`, `tests/*.scn` with golden hashes, `README.md` |
 | [ld/engine.ld.in](ld/engine.ld.in) | Links an engine into its slot window, export table first |
+| [versions/](versions/) | Immutable copies of the SDK used to check published engines |
 | [memory-slots.md](memory-slots.md) | Slot windows, the slots that are never ours, zoon's range and allocations |
+
+## Release SDKs
+
+The lab and normal commands build with the working SDK. A release can record its SDK as a top-level integer in `plug.json`, for example `"sdk_version": 1`. This is build metadata, not an OP-Z version. `opz release` adds the current number to a community engine on first release. Zoon's own engines need no pin.
+
+`opz community verify` requires a known pin. It rebuilds the engine with that snapshot's headers, linker script and Blackfin flags in `build/verify/<version>/`, leaving the development build and `dist/` alone. To reproduce a step, add `--release-sdk` to `opz build`, `check`, `cycles` or `crashcheck`. This also works on explicitly pinned zoon engines. A missing pin on a zoon engine means the working SDK.
+
+The `.engine` must still match byte for byte. The compiler, simulator, bench and safety checks stay current. The player links the engine with today's host and, for effects, its source synth. Different `.wasm` bytes are a warning, not a reason to republish an old engine.
+
+**Publishing an update:** `opz catalog` and `opz wasm --dist` require the current SDK for pinned engines. `opz catalog engines/<name> --list` reports an outdated pin and the number to use. Only change it when preparing a new release. Raise both device versions for a changed binary, rebuild, test and publish as usual.
+
+**Changing the SDK:** SDK 1 is the published SDK at `354b5714`. SDK 2 includes the genome header and the optimized helpers. For a new version, copy `dev/sdk/include/` and `dev/sdk/ld/` into a new `dev/sdk/versions/<number>/`. In [sdk.ts](../../packages/cli/src/engine/sdk.ts), append the number, flags and digest to `snapshots` and advance `CURRENT_SDK`. If flags change, give the working SDK and the new snapshot a new flags object. Never change a previous snapshot or its flags. Get the working digest from the repo root:
+
+```bash
+node --input-type=module -e 'import { sdkDigest, workingSdk } from "./packages/cli/src/engine/sdk.ts"; console.log(sdkDigest(workingSdk))'
+```
+
+Run `npm test -- packages/cli/test/engine/community.test.ts` and `npm run opz -- community verify` with the community engines linked. Existing pins and binaries stay as they are.
 
 ## The contract in C
 

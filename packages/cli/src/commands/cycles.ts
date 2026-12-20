@@ -48,7 +48,7 @@ function fxBudgetText(b: { target: number; max: number; label: string }): string
 export const POOL_WRITE_MAX = 16384;
 
 const usage = `usage: opz cycles <engine-dir> [--quick] [--define NAME[=VALUE]]... [--genome G | --genomes N [--genome-seed S]]
-                  [--dump DIR] [--toolchain DIR] [--json]
+                  [--release-sdk] [--dump DIR] [--toolchain DIR] [--json]
        opz cycles --binary FILE.engine [--kind synth|drum|fx] [--track NAME] [--slot N] [--quick] [--dump DIR] [--json]
 
 Measure the engine's Blackfin cycles in the GNU Blackfin simulator (bfin-elf-run), on its device build: every case
@@ -67,6 +67,7 @@ the accesses and 32-byte lines its costliest FX key makes per block (keep per-bl
 "pool writes" line the most bytes one block writes to the pool (distinct 32-byte lines), the first blocks after init
 and after the OS zeroes the pool (a third STOP press, no init) included: over ${POOL_WRITE_MAX / 1024} KB fails (a bulk clear in renderFX; clear in init or read lines as silence until written).
 
+  --release-sdk     measure the engine built with plug.json's SDK, keeping the current bench
   --quick           fewer blocks per case (24, effects' extra cases 48)
   --define NAME[=V] a C macro for a diagnostic build (repeatable), as opz build
   --slot N          link for another slot than plug.json's (SDK templates have none); with --binary, the slot the
@@ -148,6 +149,7 @@ export default {
       const { values, positionals } = parse(
         args,
         {
+          "release-sdk": { type: "boolean" },
           quick: { type: "boolean" },
           toolchain: { type: "string" },
           slot: { type: "string" },
@@ -162,12 +164,13 @@ export default {
         1,
       );
       if (values.binary) {
+        if (values["release-sdk"]) throw new UsageError("--release-sdk needs engine source, not --binary");
         if (values.define) throw new UsageError("--define builds an engine from its source: not with --binary");
         return binary(values);
       }
       if (values.kind || values.track) throw new UsageError("--kind and --track go with --binary");
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
-      const e = loadEngine(positionals[0]);
+      const e = loadEngine(positionals[0], values["release-sdk"]);
       const slot = values.slot === undefined ? undefined : Number(values.slot);
       if (slot !== undefined && !Number.isInteger(slot)) throw new UsageError("--slot must be a number");
       if (slot === undefined && e.template) throw new UsageError("an SDK template has no slot: pass --slot N");

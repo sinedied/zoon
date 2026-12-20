@@ -122,6 +122,13 @@ describe("validateManifest", () => {
     expect(validateManifest(manifest())).toEqual({ errors: [], warnings: [] });
   });
 
+  it("accepts an optional SDK pin independent of the device's one-byte versions", () => {
+    expect(validateManifest(manifest({ sdk_version: 128 }))).toEqual({ errors: [], warnings: [] });
+    for (const sdk_version of [0, -1, 1.5, "1", null, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(validateManifest({ ...manifest(), sdk_version }).errors.join()).toMatch(/sdk_version/);
+    }
+  });
+
   it("takes a GitHub handle as author", () => {
     expect(validateManifest(manifest({ author: "some-one42" }))).toEqual({ errors: [], warnings: [] });
     for (const author of ["-dash", "two--dashes", "a b", "", "x".repeat(40)]) {

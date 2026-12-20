@@ -41,6 +41,7 @@ const MANIFEST_KEYS = [
   "kind",
   "summary",
   "memoryslot",
+  "sdk_version",
   "engine_version",
   "plug",
   "presets",
@@ -94,6 +95,8 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
     const p = slotProblem(m.memoryslot as number);
     if (p) errors.push(`memoryslot: ${p}`);
   }
+  if (m.sdk_version !== undefined && !isInt(m.sdk_version, 1, Number.MAX_SAFE_INTEGER))
+    errors.push("sdk_version: a positive integer");
   if (!isInt(m.engine_version, 1, 127)) errors.push("engine_version: an integer 1–127 (one byte on the device)");
   if (typeof m.presets !== "string" || !m.presets)
     errors.push('presets: the presets file name, usually "presets.json"');

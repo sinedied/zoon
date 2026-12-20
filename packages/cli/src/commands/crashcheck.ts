@@ -14,7 +14,7 @@ import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
 const usage = `usage: opz crashcheck <engine-dir> [--full | --soak BLOCKS [--seed S] [--jobs N] [--deep]]
                        [--genome G | --genomes N [--genome-seed S]] [--define NAME[=V]]... [--static-only] [--slot N]
-                       [--toolchain DIR] [--json]
+                       [--release-sdk] [--toolchain DIR] [--json]
 
 Look for what crashes or silently corrupts an OP-Z, on the engine's device build. An exception inside an engine
 reboots the OP-Z; a write outside its own memory, or a register the OS relies on left changed, corrupts it.
@@ -34,6 +34,7 @@ cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words ou
   effects: the pool zeroed without init, and the plug selected again while it plays (another plug's leftovers in
   its state and pool, then init).
 
+  --release-sdk     check the engine built with plug.json's SDK, keeping the current checks
   --full            longer cases (64 blocks instead of 24)
   --soak BLOCKS     instead of the cases, a soak: BLOCKS blocks of random events (latches, knobs turning at any speed,
                     LFO words, note-ons and steals on random voices, note-offs, glides, extreme pitch; effects: notes,
@@ -66,6 +67,7 @@ export default {
       const { values, positionals } = parse(
         args,
         {
+          "release-sdk": { type: "boolean" },
           full: { type: "boolean" },
           "static-only": { type: "boolean" },
           toolchain: { type: "string" },
@@ -81,7 +83,7 @@ export default {
         1,
       );
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
-      const e = loadEngine(positionals[0]);
+      const e = loadEngine(positionals[0], values["release-sdk"]);
       const genomes = await genomeOptions(values, e.manifest.genome);
       const genome = genomes?.length === 1 ? genomes[0]!.bytes : undefined;
       const slot = values.slot === undefined ? undefined : Number(values.slot);

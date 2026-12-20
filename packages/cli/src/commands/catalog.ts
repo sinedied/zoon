@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Preset,
@@ -23,6 +23,7 @@ import {
 } from "../engine/engine-dir.ts";
 import { badgeMismatch, readEngineStatus, readReadmeStatus } from "../engine/engine-status.ts";
 import { engineRange, rangeProblems, rangeTables } from "../engine/ranges.ts";
+import { publicationProblem } from "../engine/sdk.ts";
 import { EXIT, exists, guard, parse, paths, ToolchainMissing, table } from "../engine/util.ts";
 import { buildDistWasm, distWasmPath, PLAYER_SOURCE } from "../engine/wasm.ts";
 
@@ -42,6 +43,7 @@ needs the WebAssembly toolchain (dev/sim/README.md). Default: every engines/*/ w
   - presets.json is valid (18 bytes per preset, slots, indexes, names);
   - README.md is there (its first paragraph is the catalog description), its status badge, if any, the row's;
   - icon.svg is there: square, one colour, self-contained (no script, links or images);
+  - the current sdk_version for community engines and any explicitly pinned zoon engine
   - build/<name>.engine exists, is newer than the sources and the SDK headers, and verifies against plug.json.
 Run opz check, opz crashcheck and opz cycles first: catalog does not repeat them. Once an engine is copied, it
 redraws the README's engines art (docs/images/engines.svg, engines-dark.svg) and sets its engines badge's count, from
@@ -92,7 +94,9 @@ export function checkRelease(e: EngineDir): Entry {
   }
   if (readAllAllocations().some((a) => a.slot === m.memoryslot && a.engine !== m.name))
     problems.push(`memory slot ${m.memoryslot} is recorded for another engine`);
-  for (const other of listEngines().filter((d) => d !== e.dir)) {
+  const ownDir = realpathSync(e.dir);
+  for (const other of listEngines()) {
+    if (realpathSync(other) === ownDir) continue;
     const o = readJson(join(other, "plug.json")) as { name?: string; memoryslot?: number; plug?: { id?: number } };
     if (o.memoryslot === m.memoryslot) problems.push(`memory slot ${m.memoryslot} is also used by ${o.name}`);
     if (o.plug?.id === m.plug?.id) problems.push(`plug id ${m.plug?.id} is also used by ${o.name}`);
@@ -190,6 +194,11 @@ export default {
       const entries = dirs.map((d) => {
         const e = loadEngine(d);
         const entry = checkRelease(e);
+        const sdkProblem = publicationProblem(e);
+        if (sdkProblem) {
+          entry.problems.push(sdkProblem);
+          entry.ready = false;
+        }
         const dist = join(e.dir, "dist", `${e.name}.engine`);
         if (entry.ready && !values.list) {
           mkdirSync(join(e.dir, "dist"), { recursive: true });

@@ -128,6 +128,8 @@ export interface EngineManifest {
   summary: string;
   /** Fixed address window the engine is linked for (dev/sdk/memory-slots.md). Never shared with another engine. */
   memoryslot: number;
+  /** SDK snapshot for release verification only. Not an OP-Z version. */
+  sdk_version?: number;
   /** Bump with every binary change, together with `plug.version`. */
   engine_version: number;
   plug: PlugRecord;

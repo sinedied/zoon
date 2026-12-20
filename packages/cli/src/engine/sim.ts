@@ -59,7 +59,16 @@ export function buildEngineForSim(e: EngineDir): string {
   const gen = writeTweakHeader(e);
   runOrThrow(
     "make",
-    ["-s", "-C", paths().sim, "engine", `ENGINE_DIR=${e.dir}`, `GEN_DIR=${gen}`, `OUT=${out}`],
+    [
+      "-s",
+      "-C",
+      paths().sim,
+      "engine",
+      `ENGINE_DIR=${e.dir}`,
+      `ENGINE_SDK=${e.sdk.include}`,
+      `GEN_DIR=${gen}`,
+      `OUT=${out}`,
+    ],
     `building ${e.name} for the host`,
   );
   return out;
@@ -102,6 +111,7 @@ export function poolTraffic(
       paths().sim,
       "pool",
       `ENGINE_DIR=${e.dir}`,
+      `ENGINE_SDK=${e.sdk.include}`,
       `GEN_DIR=${gen}`,
       `OUT=${out}`,
       `DEFINES=${defines.map((d) => `-D${d}`).join(" ")}`,

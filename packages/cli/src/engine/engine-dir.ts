@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import type { EngineKind, EngineManifest } from "@zoon/core";
+import { forVerification, type Sdk, workingSdk } from "./sdk.ts";
 import { exists, paths, ROOT, UsageError } from "./util.ts";
 
 export { rel } from "./util.ts";
@@ -13,6 +14,7 @@ export interface EngineDir {
   kind: EngineKind;
   /** plug.json as parsed (validated separately: validateManifest). */
   manifest: EngineManifest;
+  sdk: Sdk;
   /** An SDK template: placeholder slot and plug id. */
   template: boolean;
   sources: string[];
@@ -31,7 +33,7 @@ export function readJson(path: string): unknown {
   }
 }
 
-export function loadEngine(dirArg: string): EngineDir {
+export function loadEngine(dirArg: string, releaseSdk = false): EngineDir {
   const dir = resolve(dirArg);
   const plugPath = join(dir, "plug.json");
   if (!exists(plugPath)) throw new UsageError(`${dirArg} is not an engine folder (no plug.json)`);
@@ -48,8 +50,9 @@ export function loadEngine(dirArg: string): EngineDir {
         .map((f) => join(tests, f))
     : [];
   const template = dir.startsWith(paths().templates + sep);
-  return {
+  const engine: EngineDir = {
     dir,
+    sdk: workingSdk,
     name: typeof manifest.name === "string" && manifest.name ? manifest.name : basename(dir),
     kind: manifest.kind,
     manifest,
@@ -58,6 +61,7 @@ export function loadEngine(dirArg: string): EngineDir {
     scenarios,
     build: join(dir, "build"),
   };
+  return releaseSdk ? forVerification(engine) : engine;
 }
 
 /** Every engine folder under engines/ (those with a plug.json), sorted. */
@@ -131,7 +135,7 @@ export function defaultTrack(e: EngineDir): string {
   return masterOnly(e) ? "master" : tapeOnly(e) ? "tape" : "fx1";
 }
 
-/** Newest modification time of the engine's sources and the SDK headers (to detect a stale build). */
+/** Newest modification time of the engine's sources, SDK headers and linker script. */
 export function sourcesMtime(e: EngineDir): number {
   const files = [
     ...e.sources,
@@ -139,7 +143,10 @@ export function sourcesMtime(e: EngineDir): number {
       .filter((f) => f.endsWith(".h"))
       .map((f) => join(e.dir, f)),
     join(e.dir, "plug.json"),
-    ...readdirSync(paths().include).map((f) => join(paths().include, f)),
+    e.sdk.linkerScript,
+    ...readdirSync(e.sdk.include)
+      .filter((f) => f.endsWith(".h"))
+      .map((f) => join(e.sdk.include, f)),
   ];
   return Math.max(...files.map((f) => statSync(f).mtimeMs));
 }

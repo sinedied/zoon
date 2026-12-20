@@ -4,7 +4,7 @@ import { loadEngine, rel } from "../engine/engine-dir.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
 import { EXIT, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz build <engine-dir> [--toolchain DIR] [--slot N] [--define NAME[=VALUE]]... [--json]
+const usage = `usage: opz build <engine-dir> [--release-sdk] [--toolchain DIR] [--slot N] [--define NAME[=VALUE]]... [--json]
 
 Build the engine for the OP-Z: bfin-elf-gcc links it into its memory slot window (plug.json memoryslot, linker
 script dev/sdk/ld/engine.ld.in), the ELF is packed into the .engine LDR stream the OS loader reads, and the
@@ -14,6 +14,7 @@ Writes <engine-dir>/build/<name>.engine, .elf, .map, .lst and prints how much of
 build/<name>.engine is what the dev app installs (opz check writes it too; opz cycles and opz crashcheck build apart,
 in build/bench/engine/): a --slot or --define build stays there until the next plain build.
 
+  --release-sdk     verify with plug.json's SDK in build/verify/ instead of replacing the development build
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
   --slot N          link for another slot than plug.json's (SDK templates have none)
   --define NAME[=V] a C macro for a diagnostic build (repeatable): what the engine's source offers, e.g. space's
@@ -30,6 +31,7 @@ export default {
       const { values, positionals } = parse(
         args,
         {
+          "release-sdk": { type: "boolean" },
           toolchain: { type: "string" },
           slot: { type: "string" },
           define: { type: "string", multiple: true },
@@ -38,7 +40,7 @@ export default {
         1,
       );
       if (!positionals[0]) throw new UsageError("missing <engine-dir>");
-      const e = loadEngine(positionals[0]);
+      const e = loadEngine(positionals[0], values["release-sdk"]);
       const tc = requireToolchain(values.toolchain);
       const slot = values.slot === undefined ? undefined : Number(values.slot);
       if (slot !== undefined && !Number.isInteger(slot)) throw new UsageError("--slot must be a number");

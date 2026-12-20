@@ -1,8 +1,9 @@
 /** The WebAssembly build: the engine linked with the host model (dev/sim/wasm/websim.c) for the lab. */
 
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { type EngineDir, loadEngine } from "./engine-dir.ts";
+import { publicationProblem } from "./sdk.ts";
 import { writeTweakHeader } from "./tweaks.ts";
 import { exists, paths, run, ToolchainMissing } from "./util.ts";
 
@@ -54,9 +55,22 @@ export function buildDistWasm(e: EngineDir): WasmBuild {
  * (websim's ws_source), `fx1`/`fx2` effects run on FX1/FX2 (ws_fx_engine).
  */
 export function buildWasm(e: EngineDir, out = wasmPath(e), linked: Linked = {}): WasmBuild {
+  if (resolve(out) === distWasmPath(e)) {
+    const problem = publicationProblem(e);
+    if (problem) return { ok: false, wasm: out, log: problem };
+  }
   if (!e.sources.length) throw new Error(`${e.dir} has no .c source`);
   const gen = writeTweakHeader(e);
-  const args = ["-s", "-C", paths().sim, "wasm", `ENGINE_DIR=${e.dir}`, `GEN_DIR=${gen}`, `OUT=${out}`];
+  const args = [
+    "-s",
+    "-C",
+    paths().sim,
+    "wasm",
+    `ENGINE_DIR=${e.dir}`,
+    `ENGINE_SDK=${e.sdk.include}`,
+    `GEN_DIR=${gen}`,
+    `OUT=${out}`,
+  ];
   const { source, fx1, fx2 } = linked;
   if (source) args.push(`SOURCE_DIR=${source.dir}`, `SOURCE_GEN_DIR=${writeTweakHeader(source)}`);
   if (fx1) args.push(`FX1_DIR=${fx1.dir}`, `FX1_GEN_DIR=${writeTweakHeader(fx1)}`, `FX1_NAME=${fx1.name}`);

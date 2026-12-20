@@ -17,7 +17,7 @@ import { buildEngineForSim, describeRun, readGolden, runScenario } from "../engi
 import { findToolchain } from "../engine/toolchain.ts";
 import { EXIT, exists, guard, parse } from "../engine/util.ts";
 
-const usage = `usage: opz check [engine-dir...] [--no-device] [--toolchain DIR] [--json]
+const usage = `usage: opz check [engine-dir...] [--release-sdk] [--no-device] [--toolchain DIR] [--json]
 
 The engine test command (CI-friendly). For each engine (default: every engines/*/ and dev/engines/test/*/ with a
 plug.json, and the SDK templates):
@@ -29,6 +29,7 @@ plug.json, and the SDK templates):
             skipped, not failed, when the toolchain is missing
 Crash checks and cycle counts are separate: opz crashcheck, opz cycles.
 
+  --release-sdk     verify each engine with its sdk_version in build/verify/ (required for community releases)
   --no-device       skip the device build
   --toolchain DIR   the bfin-elf toolchain (default: $OPZ_BFIN_TOOLCHAIN or ~/opt/bfin-elf)
   --json            print the results as JSON
@@ -130,13 +131,14 @@ export default {
   run: (args) =>
     guard(usage, () => {
       const { values, positionals } = parse(args, {
+        "release-sdk": { type: "boolean" },
         "no-device": { type: "boolean" },
         toolchain: { type: "string" },
         json: { type: "boolean" },
       });
       const dirs = positionals.length ? positionals : [...listEngines(), ...listTestEngines(), ...listTemplates()];
       const results = dirs.map((d) => {
-        const e = loadEngine(d);
+        const e = loadEngine(d, values["release-sdk"]);
         return { engine: e, steps: checkEngine(e, !values["no-device"], values.toolchain) };
       });
       const ok = results.every((r) => r.steps.every((s) => s.status !== "fail"));

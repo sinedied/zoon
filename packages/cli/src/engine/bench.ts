@@ -22,8 +22,9 @@ import {
   slotWindow,
 } from "@zoon/core";
 import { type BenchCase, MAX_VOICES } from "./cases.ts";
-import { BFIN_CFLAGS, benchBuildDir, type DeviceBuild, deviceBuild } from "./device.ts";
+import { benchBuildDir, type DeviceBuild, deviceBuild } from "./device.ts";
 import type { EngineDir } from "./engine-dir.ts";
+import { workingSdk } from "./sdk.ts";
 import { cArray, tablesSource } from "./tables.ts";
 import type { Toolchain } from "./toolchain.ts";
 import { paths, type RunResult, run, runOrThrow } from "./util.ts";
@@ -464,7 +465,7 @@ function buildDriver(img: Image, work: string, tc: Toolchain, cases: readonly Be
   runOrThrow(
     tc.gcc,
     [
-      ...BFIN_CFLAGS.filter((f) => f !== "-Wextra"),
+      ...workingSdk.cflags.filter((f) => f !== "-Wextra"),
       "-I",
       paths().include,
       "-I",

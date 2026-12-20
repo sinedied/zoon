@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import release from "../../src/commands/release.ts";
 import { readAllocations, recordAllocation, updateAllocation } from "../../src/engine/allocations.ts";
+import { loadEngine } from "../../src/engine/engine-dir.ts";
 import {
   badgeMismatch,
   readEngineStatus,
@@ -9,13 +11,47 @@ import {
   writeEngineStatus,
   writeReadmeStatus,
 } from "../../src/engine/engine-status.ts";
+import { planScaffold, scaffold } from "../../src/engine/scaffold.ts";
+import { CURRENT_SDK } from "../../src/engine/sdk.ts";
 import { paths } from "../../src/engine/util.ts";
-import { fakeRoot, removeScratch } from "./helpers.ts";
+import { fakeCommunity, fakeRoot, removeScratch } from "./helpers.ts";
 
 const root = fakeRoot("release");
 afterAll(() => removeScratch(root));
 
 describe("release", () => {
+  it("previews and stamps the first community release only, leaving the device versions alone", async () => {
+    const local = fakeRoot("release-pin");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      fakeCommunity(local);
+      for (const range of ["community", "zoon"] as const) {
+        const plan = planScaffold({ name: `pin_${range}`, kind: "synth", range }, local);
+        scaffold(plan, local);
+        const { dest } = plan;
+        const file = join(dest, "plug.json");
+        const before = readFileSync(file, "utf8");
+        const args = [dest, "--json"];
+        expect(await release.run([...args, "--dry-run"], local)).toBe(0);
+        expect(JSON.parse(log.mock.calls.at(-1)![0]).sdk_version).toBe(range === "community" ? CURRENT_SDK : undefined);
+        expect(readFileSync(file, "utf8")).toBe(before);
+        expect(await release.run(args, local)).toBe(0);
+        if (range === "zoon") {
+          expect(readFileSync(file, "utf8")).toBe(before);
+          continue;
+        }
+        expect(loadEngine(dest).manifest).toEqual({ ...JSON.parse(before), sdk_version: CURRENT_SDK });
+        const old = JSON.stringify({ ...JSON.parse(before), sdk_version: 1 });
+        writeFileSync(file, old);
+        expect(await release.run(args, local)).toBe(0);
+        expect(readFileSync(file, "utf8")).toBe(old);
+      }
+    } finally {
+      log.mockRestore();
+      removeScratch(local);
+    }
+  });
+
   it("marks an engine's row released and keeps its plug id", () => {
     recordAllocation({ slot: 58, engine: "fuzz", plugId: 62900, kind: "fx", status: "scaffolded" }, root);
     recordAllocation({ slot: 26, engine: "bass", plugId: 62901, kind: "synth", status: "scaffolded" }, root);
