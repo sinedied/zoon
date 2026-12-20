@@ -35,6 +35,17 @@
           { "to": 191, "name": "wrap" },
           { "to": 255, "name": "crush" }
         ]
+      },
+      "release": {
+        "name": "life",
+        "text": "Motion in the strands, each zone from none to full. Mutations repeat with the pattern, and the rhythm is unique to your unit.",
+        "zones": [
+          { "to": 0, "name": "still" },
+          { "to": 85, "name": "unison" },
+          { "to": 170, "name": "mutate" },
+          { "to": 212, "name": "steps" },
+          { "to": 255, "name": "glide" }
+        ]
       }
     }
   },
