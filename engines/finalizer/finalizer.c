@@ -51,7 +51,7 @@
  * look-ahead (the mix passes as it is), then 8 blocks crossfade the mix into the processed one (1.45 ms late) along a
  * smoothstep. Back to P1 0, 8 blocks crossfade out and the next block starts over.
  *
- * Measured on version 1's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -17.5 LUFS,
+ * Measured on version 2's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -17.5 LUFS,
  * peaks -4.5 dBFS, a breakdown 5.3 dB quieter): P1 40 -16.2 LUFS (crest 14.2 -> 14.0 dB), 128 -12.8 (13.6), 200 -10.6
  * (11.4), 255 -8.9 (9.7), every output peak at or under the ceiling once engaged (-0.20 dBFS). The breakdown stays 4.5
  * dB under the groove at 128 (4.0 at 255), the groove after it as loud as before it. At 128 against the mids: low +0.6
@@ -62,31 +62,32 @@
  * gains are multiplied at 32 bits (the cross products of their low halves too): a 16-bit gain's 1/2048 steps showed as
  * the leveler eased.
  *
- * CPU (`opz cycles`, measured on version 1's code): 88 per sample on average over the cases, ~92-95 steady under
- * the hard zone, 105 at P1 255 (the clip), 106.5 in the worst block (the plug selected again while playing, the knobs
- * moving: a crossfade's blocks), 1.6 at P1 0. The soak's costliest block 110.3 (P1 latched from 0 to 192 by a note
- * on master, past the OS's smoothing: a crossfade's block with the dry mix kept), under TE's chorus's 116 in every
- * block. Per frame: the split 28 instructions, the gains 16.5 (a step every two frames), the detection 5.5, the output
- * 9 (26 with the clip, 22 crossfading, plus 4 a sample keeping the dry mix). The per-block C 25.6 steady, 29.7 at
- * most (FIN_NO_PASSES times it alone): the leveler and the compressor's envelopes step on alternate blocks. The
- * passes are Blackfin assembly with C twins that render the same bits (FIN_NO_ASM builds the C, `opz cycles --json`
- * hashes match on every case). Integers only, per-track data in `state` (OPZ_FX_STATE_BYTES), 828 bytes of stack.
- * The pool (1 KB) holds the waiting block, then a crossfade's dry mix: 128 accesses to 16 32-byte lines a block, each
- * store alone in its instruction and a CSYNC at the render's end. The other stores that share an instruction go to
- * `in` or the stack.
+ * CPU (`opz cycles`, measured on version 2's code): 90.2 cycles per sample on average over the cases, 1.4 at P1 0,
+ * 90.6 at P1 128 and 106.9 at P1 255 (the clip). Worst block 108.0 (knobs moving on full-scale input or the plug
+ * selected again while playing). The 300000-block soak's costliest render 111.2 at P1 255, under TE's chorus's 116.
+ * Per frame: the split 28 instructions, the gains 16.5 (a step every two frames), the detection 5.5, the output 10
+ * (25 with the clip, 21 crossfading, plus 4 a sample keeping the dry mix). FIN_NO_PASSES skips the passes but keeps
+ * the dry copy: 29.5 at P1 255, 32.5 at most. The leveler and the compressor's envelopes step on alternate blocks.
+ *
+ * 4752 bytes in a 5120-byte slot: one loop body per pass, including the last frame, and the block math built for
+ * size. The passes are Blackfin assembly with C twins that render the same bits (FIN_NO_ASM builds the C in a 10 KB
+ * slot, `opz cycles --json` hashes match on all 46 cases). Integers only, 184 bytes per track in `state`, 828 bytes
+ * of stack. The pool (1 KB) holds the waiting block, then a crossfade's dry mix: typically 128 accesses to 16 32-byte
+ * lines a block, at most 384 to 32 lines. Each pool store alone in its instruction and a CSYNC at the render's end.
+ * The only stores paired with a load write to `in` in the gain pass.
  */
+#if defined(__bfin__)
+/* Share the per-block log and exponential instead of inlining each copy into the 5 KB slot. */
+#pragma GCC optimize("Os")
+#endif
 #include "opz_dsp.h"
 #include "opz_engine.h"
 #include "opz_tweak.h"
 
 #define TW(NAME) opz_tweak(OPZ_TWEAK_##NAME)
 
-/* Rare per-block code, built for size on the OP-Z (clang, for the simulator and the lab, has no `optimize`). */
-#if defined(__bfin__)
-#define COLD __attribute__((noinline, optimize("Os")))
-#else
+/* Rare per-block code, out of line. */
 #define COLD __attribute__((noinline))
-#endif
 
 #define ONE     0x7fffffff
 #define DB(x)   ((int32_t)(x) * 10885)            /* dB to log2 Q16 (65536 / 6.0206) */
@@ -372,9 +373,10 @@ _Static_assert(__builtin_offsetof(Out, kn) == 8 && __builtin_offsetof(Out, t) ==
 
 /* Pass 1a, one frame: 28 instructions. R0 left then the mid, R1 right then the side, R2 a, R3 b (low), R4 h (mid),
  * R5 q, R6 the coefficients (crossover's top, air's bottom), R7 each step's difference and product. The bands stored
- * as they come (low, mid, air, side), the next frame's left and right loaded once their registers are free. */
-#define FIN_SPLIT_FRAME(LOADL, LOADR, END)                                                                            \
-    "\tR0 >>>= 1;\n"                                                                                                  \
+ * as they come (low, mid, air, side). Load this frame at the top, never the next one past the half. */
+#define FIN_SPLIT_FRAME                                                                                               \
+    "\tR0 = [I0 ++];\n"                                                                                              \
+    "\tR0 = R0 >>> 1 || R1 = [I0 ++] || NOP;\n"                                                                      \
     "\tR1 >>>= 1;\n"                                                                                                  \
     "\tR0 = R0 + R1, R1 = R0 - R1;\n"                                                                                 \
     "\tR7 = R0 - R2 (S);\n"                                                                                           \
@@ -395,12 +397,12 @@ _Static_assert(__builtin_offsetof(Out, kn) == 8 && __builtin_offsetof(Out, t) ==
     "\tR4 = R4 + R7;\n"                                                                                               \
     "\tR0 = R0 - R4 (S) || [I1 ++] = R4 || NOP;\n"                                                                    \
     "\tR7 = R1 - R5 (S) || [I1 ++] = R0 || NOP;\n"                                                                    \
-    "\tA1 = R6.H * R7.L (M), A0 = R6.H * R7.H" LOADL ";\n"                                                           \
+    "\tA1 = R6.H * R7.L (M), A0 = R6.H * R7.H;\n"                                                                    \
     "\tA1 = A1 >>> 15;\n"                                                                                             \
     "\tR7 = (A0 += A1);\n"                                                                                            \
     "\tR5 = R5 + R7;\n"                                                                                               \
-    "\tR7 = R1 - R5 (S)" LOADR ";\n"                                                                                 \
-    END "\t[I1 ++] = R7;\n"
+    "\tR7 = R1 - R5 (S);\n"                                                                                          \
+    "2:\t[I1 ++] = R7;\n"
 __asm__(FIN_FUNC(fin_split)
         FIN_PUSH
         "\tP0 = R0;\n"
@@ -409,25 +411,22 @@ __asm__(FIN_FUNC(fin_split)
         "\tP1 = [P0 + 8];\n"
         "\tR6 = [P0 + 12];\n"
         "\tR2 = [P1 + 0];\n\tR3 = [P1 + 4];\n\tR4 = [P1 + 8];\n\tR5 = [P1 + 12];\n"
-        "\tR0 = [I0 ++];\n\tR1 = [I0 ++];\n"
-        "\tP2 = 31 (X);\n"
+        "\tP2 = 32 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\n" FIN_SPLIT_FRAME(" || R0 = [I0 ++] || NOP", " || R1 = [I0 ++] || NOP", "2:")
-        FIN_SPLIT_FRAME("", "", "")
+        "1:\n" FIN_SPLIT_FRAME
         "\t[P1 + 0] = R2;\n\t[P1 + 4] = R3;\n\t[P1 + 8] = R4;\n\t[P1 + 12] = R5;\n"
         FIN_POP
         FIN_END(fin_split));
 
 /* Pass 1b, two frames (A, B) at one set of gains: 33 instructions. R4-R7 the gains (low, mid, air, side), R0-R3 a
  * frame's bands, then mid and side sums, then the steps (I2 walks the four, the last load stepping back to the
- * first). Each band: A0 its gain's high half by its high half, A1 the two cross products (mixed). B's bands load as
- * A's outputs store. */
-#define FIN_APPLY_MO                                                                                                  \
-    "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H;\n"
-#define FIN_APPLY_PAIR(NEXT)                                                                                          \
-    FIN_APPLY_MO                                                                                                      \
-    "\tA1 += R0.H * R4.L (M);\n"                                                                                      \
-    "\tA1 += R5.H * R1.L (M), A0 += R5.H * R1.H;\n"                                                                  \
+ * first). Each band: A0 its gain's high half by its high half, A1 the two cross products (mixed). A's bands load as
+ * the products start, B's as A's outputs store. */
+#define FIN_APPLY_PAIR                                                                                                \
+    "\tR0 = [I0 ++];\n"                                                                                              \
+    "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H || R1 = [I0 ++] || NOP;\n"                                             \
+    "\tA1 += R0.H * R4.L (M) || R2 = [I0 ++] || NOP;\n"                                                               \
+    "\tA1 += R5.H * R1.L (M), A0 += R5.H * R1.H || R3 = [I0 ++] || NOP;\n"                                           \
     "\tA1 += R1.H * R5.L (M);\n"                                                                                      \
     "\tA1 += R6.H * R2.L (M), A0 += R6.H * R2.H;\n"                                                                  \
     "\tA1 += R2.H * R6.L (M);\n"                                                                                      \
@@ -454,16 +453,9 @@ __asm__(FIN_FUNC(fin_split)
     "\tR6 = R6 + R3;\n"                                                                                               \
     "\tR7 = R7 + R1;\n"                                                                                               \
     "\tR1 = (A0 += A1);\n"                                                                                            \
-    NEXT
-#define FIN_APPLY_NEXT(END)                                                                                           \
-    "\tR2 = R0 + R1, R3 = R0 - R1 (S) || R0 = [I0 ++] || NOP;\n"                                                     \
-    "\tMNOP || [I1 ++] = R2 || R1 = [I0 ++];\n"                                                                       \
-    "\tMNOP || [I1 ++] = R3 || R2 = [I0 ++];\n"                                                                       \
-    END "\tR3 = [I0 ++];\n"
-#define FIN_APPLY_LAST                                                                                                \
     "\tR2 = R0 + R1, R3 = R0 - R1 (S);\n"                                                                             \
     "\t[I1 ++] = R2;\n"                                                                                               \
-    "\t[I1 ++] = R3;\n"
+    "2:\t[I1 ++] = R3;\n"
 __asm__(FIN_FUNC(fin_apply)
         FIN_PUSH
         "\tP0 = R0;\n"
@@ -471,30 +463,27 @@ __asm__(FIN_FUNC(fin_apply)
         "\tR0 = [P0 + 4];\n\tI0 = R0;\n"
         "\tR0 = P0;\n\tR0 += 24;\n\tI2 = R0;\n\tM2 = -12 (X);\n"
         "\tR4 = [P0 + 8];\n\tR5 = [P0 + 12];\n\tR6 = [P0 + 16];\n\tR7 = [P0 + 20];\n"
-        "\tR0 = [I0 ++];\n\tR1 = [I0 ++];\n\tR2 = [I0 ++];\n\tR3 = [I0 ++];\n"
-        "\tP2 = 15 (X);\n"
+        "\tP2 = 16 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\n" FIN_APPLY_PAIR(FIN_APPLY_NEXT("2:"))
-        FIN_APPLY_PAIR(FIN_APPLY_LAST)
+        "1:\n" FIN_APPLY_PAIR
         "\t[P0 + 8] = R4;\n\t[P0 + 12] = R5;\n\t[P0 + 16] = R6;\n\t[P0 + 20] = R7;\n"
         FIN_POP
         FIN_END(fin_apply));
 
-/* Detection, two frames: 11 instructions. The even frame's four bands squared into A0 (low) and A1 (the rest), both
- * frames' outputs into R7's packed peak. The next pair's low and mid load as this pair's outputs are read. The last
- * pair of the half loads nothing past it. */
-#define FIN_DETECT_PAIR(NEXT, NEXT1, END)                                                                              \
-    "\tR4 = PACK (R0.H, R1.H) || R2 = [I1 ++] || NOP;\n"                                                              \
-    "\tA1 += R4.L * R4.L, A0 += R4.H * R4.H (IS) || R3 = [I1 ++ M1] || NOP;\n"                                       \
-    "\tR4 = PACK (R2.H, R3.H) || R0 = [I0 ++] || NOP;\n"                                                              \
-    "\tA1 += R4.H * R4.H (IS) || R1 = [I0 ++] || NOP;\n"                                                              \
-    "\tA1 += R4.L * R4.L (IS) || R2 = [I0 ++] || NOP;\n"                                                              \
-    "\tR4 = PACK (R1.H, R0.H) || R3 = [I0 ++] || NOP;\n"                                                              \
-    "\tR4 = ABS R4 (V)" NEXT ";\n"                                                                                     \
+/* Detection, two frames: 11 instructions. Square each band of the even frame as the next loads, into A0 (low) and
+ * A1 (the rest). Both frames' outputs into R7's packed peak. LC1 resets it every 16 frames, not the energies. */
+#define FIN_DETECT_PAIR                                                                                               \
+    "\tR0 = [I1 ++];\n"                                                                                              \
+    "\tA0 += R0.H * R0.H (IS) || R1 = [I1 ++] || NOP;\n"                                                              \
+    "\tA1 += R1.H * R1.H (IS) || R2 = [I1 ++] || R0 = [I0 ++];\n"                                                    \
+    "\tA1 += R2.H * R2.H (IS) || R3 = [I1 ++ M1] || NOP;\n"                                                           \
+    "\tA1 += R3.H * R3.H (IS) || R1 = [I0 ++] || NOP;\n"                                                              \
+    "\tR4 = PACK (R1.H, R0.H) || R2 = [I0 ++] || NOP;\n"                                                              \
+    "\tR4 = ABS R4 (V) || R3 = [I0 ++] || NOP;\n"                                                                     \
     "\tR7 = MAX (R7, R4) (V);\n"                                                                                      \
     "\tR4 = PACK (R3.H, R2.H);\n"                                                                                     \
-    "\tR4 = ABS R4 (V)" NEXT1 ";\n"                                                                                    \
-    END "\tR7 = MAX (R7, R4) (V);\n"
+    "\tR4 = ABS R4 (V);\n"                                                                                           \
+    "2:\tR7 = MAX (R7, R4) (V);\n"
 #define FIN_DETECT_PEAK                                                                                               \
     "\tR6 = R7 >> 16;\n"                                                                                              \
     "\tR7 = R7.L (Z);\n"                                                                                              \
@@ -508,20 +497,14 @@ __asm__(FIN_FUNC(fin_detect)
         "\tM1 = 20 (X);\n"
         "\tP1 = [P0 + 16];\n"
         "\tA1 = A0 = 0;\n"
-        "\tR0 = [I1 ++];\n\tR1 = [I1 ++];\n"
-        "\tR7 = 0;\n"
+        "\tP2 = 2 (X);\n"
+        "\tLSETUP(3f, 4f) LC1 = P2;\n"
+        "3:\tR7 = 0;\n"
         "\tP2 = 8 (X);\n"
         "\tLSETUP(1f, 2f) LC0 = P2;\n"
-        "1:\n" FIN_DETECT_PAIR(" || R0 = [I1 ++] || NOP", " || R1 = [I1 ++] || NOP", "2:")
+        "1:\n" FIN_DETECT_PAIR
         FIN_DETECT_PEAK
-        "\t[P1 ++] = R7;\n"
-        "\tR7 = 0;\n"
-        "\tP2 = 7 (X);\n"
-        "\tLSETUP(3f, 4f) LC0 = P2;\n"
-        "3:\n" FIN_DETECT_PAIR(" || R0 = [I1 ++] || NOP", " || R1 = [I1 ++] || NOP", "4:")
-        FIN_DETECT_PAIR("", "", "")
-        FIN_DETECT_PEAK
-        "\t[P1 ++] = R7;\n"
+        "4:\t[P1 ++] = R7;\n"
         "\tA0 = A0 >>> 5;\n\tA1 = A1 >>> 5;\n"
         "\tR0 = A0.W;\n\tR1 = A1.W;\n"
         "\tR2 = [P0 + 8];\n\tR0 = R0 + R2;\n\t[P0 + 8] = R0;\n"
@@ -543,36 +526,34 @@ __asm__(FIN_FUNC(fin_keep)
         FIN_END(fin_keep));
 
 /* Pass 3: per knot's 16 frames the gain R7 (Q31) and its step. I0 this block's values (x), I3 the output (x), I2 the
- * pool's waiting values, I1 the pool's stores (each alone in its instruction: external memory). Three knots of 16
- * frames, then a fourth whose last frame loads nothing past the block. */
-#define FIN_OUT(FRAME_NEXT, FRAME_LAST, KNOT, NEXT_KNOT, PC)                                                         \
-    PC " = 3 (X);\n"                                                                                                  \
+ * pool's waiting values, I1 the pool's stores (each alone in its instruction: external memory). Load both left
+ * values together and the rights during the left product, so no frame reads ahead past the block. */
+#define FIN_OUT(FRAME, KNOT, NEXT_KNOT, PC)                                                                            \
+    "\tP0 += 52;\n"                                                                                                   \
+    PC " = 4 (X);\n"                                                                                                  \
     "\tLSETUP(3f, 4f) LC1 = " PC ";\n"                                                                                \
     "3:\tR7 = [P1 ++];\n" KNOT                                                                                        \
     PC " = 16 (X);\n"                                                                                                 \
     "\tLSETUP(1f, 2f) LC0 = " PC ";\n"                                                                                \
-    "1:\n" FRAME_NEXT("2:")                                                                                           \
-    "4:\t" NEXT_KNOT ";\n"                                                                                            \
-    "\tR7 = [P1 ++];\n" KNOT                                                                                          \
-    PC " = 15 (X);\n"                                                                                                 \
-    "\tLSETUP(5f, 6f) LC0 = " PC ";\n"                                                                                \
-    "5:\n" FRAME_NEXT("6:")                                                                                           \
-    FRAME_LAST
+    "1:\n" FRAME                                                                                                      \
+    "4:\t" NEXT_KNOT ";\n"
 
-/* Plain, one frame: 9 instructions. R4/R5 the waiting left and right, R2/R3 this block's, R0/R1 the output, R6 the
+#define FIN_LIMIT(LEFT, RIGHT)                                                                                        \
+    "\tMNOP || R2 = [I0 ++] || R0 = [I2 ++];\n"                                                                       \
+    "\tA1 = R7.H * R0.L (M), A0 = R7.H * R0.H || [I1 ++] = R2 || NOP;\n"                                             \
+    "\tA1 = A1 >>> 15 || R3 = [I0 ++] || R1 = [I2 ++];\n"                                                             \
+    "\tR0 = (A0 += A1)" LEFT ";\n"                                                                                    \
+    "\tA1 = R7.H * R1.L (M), A0 = R7.H * R1.H || [I1 ++] = R3 || NOP;\n"                                             \
+    "\tA1 = A1 >>> 15" RIGHT ";\n"                                                                                    \
+    "\tR1 = (A0 += A1);\n"
+
+/* Plain, one frame: 10 instructions. R0/R1 the waiting left and right then the output, R2/R3 this block's, R6 the
  * gain's step. */
-#define FIN_PLAIN(L1, L2, END)                                                                                        \
-    "\tA1 = R7.H * R4.L (M), A0 = R7.H * R4.H || [I1 ++] = R2 || NOP;\n"                                             \
-    "\tA1 = A1 >>> 15" L1 ";\n"                                                                                       \
-    "\tR0 = (A0 += A1);\n"                                                                                            \
-    "\tA1 = R7.H * R5.L (M), A0 = R7.H * R5.H || [I1 ++] = R3 || NOP;\n"                                             \
-    "\tA1 = A1 >>> 15" L2 ";\n"                                                                                       \
-    "\tR1 = (A0 += A1);\n"                                                                                            \
+#define FIN_PLAIN                                                                                                     \
+    FIN_LIMIT("", "")                                                                                                 \
     "\tR0 = R0 << 4 (S);\n"                                                                                           \
     "\tR1 = R1 << 4 (S) || [I3 ++] = R0 || NOP;\n"                                                                    \
-    END "\tR7 = R7 + R6 (NS) || [I3 ++] = R1 || NOP;\n"
-#define FIN_PLAIN_NEXT(END) FIN_PLAIN(" || R2 = [I0 ++] || R4 = [I2 ++]", " || R3 = [I0 ++] || R5 = [I2 ++]", END)
-#define FIN_PLAIN_LAST FIN_PLAIN("", "", "")
+    "2:\tR7 = R7 + R6 (NS) || [I3 ++] = R1 || NOP;\n"
 #define FIN_OUT_SETUP                                                                                                 \
     "\tP0 = R0;\n"                                                                                                    \
     "\tR0 = [P0 + 0];\n\tI0 = R0;\n\tI3 = R0;\n"                                                                      \
@@ -581,23 +562,15 @@ __asm__(FIN_FUNC(fin_keep)
 __asm__(FIN_FUNC(fin_out_plain)
         FIN_PUSH
         FIN_OUT_SETUP
-        "\tR4 = [I2 ++];\n\tR5 = [I2 ++];\n"
-        "\tR2 = [I0 ++];\n\tR3 = [I0 ++];\n"
-        "\tP0 += 52;\n"
-        FIN_OUT(FIN_PLAIN_NEXT, FIN_PLAIN_LAST, "\tR6 = [P0 ++];\n", "NOP", "\tP2")
+        FIN_OUT(FIN_PLAIN, "\tR6 = [P0 ++];\n", "NOP", "\tP2")
         FIN_POP
         FIN_END(fin_out_plain));
 
-/* Clip, one frame: 26 instructions. R0/R1 the waiting left and right then the output, R2/R3 this block's then the
+/* Clip, one frame: 25 instructions. R0/R1 the waiting left and right then the output, R2/R3 this block's then the
  * clip's work (both channels' top halves packed: push's pass 3, the curve's shift and scale apart), R4 the knee, R5
  * the end, R6 the curve (top) and shift (bottom), the gain's step in the Out's scratch. */
-#define FIN_CLIP(LOADS, END)                                                                                          \
-    "\tA1 = R7.H * R0.L (M), A0 = R7.H * R0.H || [I1 ++] = R2 || NOP;\n"                                             \
-    "\tA1 = A1 >>> 15;\n"                                                                                             \
-    "\tR0 = (A0 += A1);\n"                                                                                            \
-    "\tA1 = R7.H * R1.L (M), A0 = R7.H * R1.H || [I1 ++] = R3 || NOP;\n"                                             \
-    "\tA1 = A1 >>> 15;\n"                                                                                             \
-    "\tR1 = (A0 += A1);\n"                                                                                            \
+#define FIN_CLIP                                                                                                      \
+    FIN_LIMIT("", "")                                                                                                 \
     "\tR0 = R0 << 3 (S);\n"                                                                                           \
     "\tR1 = R1 << 3 (S);\n"                                                                                           \
     "\tR2 = PACK (R1.H, R0.H);\n"                                                                                     \
@@ -615,34 +588,19 @@ __asm__(FIN_FUNC(fin_out_plain)
     "\tR1.H = R1.H - R2.H (S);\n"                                                                                     \
     "\tR0 = R0 << 1 (S);\n"                                                                                           \
     "\tR1 = R1 << 1 (S) || [I3 ++] = R0 || NOP;\n"                                                                    \
-    LOADS(END)
-#define FIN_CLIP_LOADS(END)                                                                                           \
-    "\tR7 = R7 + R3 (NS) || [I3 ++] = R1 || R2 = [I0 ++];\n"                                                           \
-    "\tMNOP || R3 = [I0 ++] || R0 = [I2 ++];\n"                                                                       \
-    END "\tR1 = [I2 ++];\n"
-#define FIN_CLIP_NONE(END) END "\tR7 = R7 + R3 (NS) || [I3 ++] = R1 || NOP;\n"
-#define FIN_CLIP_NEXT(END) FIN_CLIP(FIN_CLIP_LOADS, END)
-#define FIN_CLIP_LAST FIN_CLIP(FIN_CLIP_NONE, "")
+    "2:\tR7 = R7 + R3 (NS) || [I3 ++] = R1 || NOP;\n"
 __asm__(FIN_FUNC(fin_out_clip)
         FIN_PUSH
         FIN_OUT_SETUP
         "\tR4 = [P0 + 28];\n\tR5 = [P0 + 32];\n\tR6 = [P0 + 36];\n"
-        "\tR0 = [I2 ++];\n\tR1 = [I2 ++];\n"
-        "\tR2 = [I0 ++];\n\tR3 = [I0 ++];\n"
-        "\tP0 += 52;\n"
-        FIN_OUT(FIN_CLIP_NEXT, FIN_CLIP_LAST, "", "P0 += 4", "\tP2")
+        FIN_OUT(FIN_CLIP, "", "P0 += 4", "\tP2")
         FIN_POP
         FIN_END(fin_out_clip));
 
-/* Fade, one frame: 22 instructions. As plain, then toward the dry mix kept in the pool (P2): R4 the weight, R5 its
+/* Fade, one frame: 21 instructions. As plain, then toward the dry mix kept in the pool (P2): R4 the weight, R5 its
  * step, R6 the gain's step. */
-#define FIN_FADE(LOADS, END)                                                                                          \
-    "\tA1 = R7.H * R0.L (M), A0 = R7.H * R0.H || [I1 ++] = R2 || NOP;\n"                                             \
-    "\tA1 = A1 >>> 15 || R2 = [P2 ++] || NOP;\n"                                                                      \
-    "\tR0 = (A0 += A1);\n"                                                                                            \
-    "\tA1 = R7.H * R1.L (M), A0 = R7.H * R1.H || [I1 ++] = R3 || NOP;\n"                                             \
-    "\tA1 = A1 >>> 15 || R3 = [P2 ++] || NOP;\n"                                                                      \
-    "\tR1 = (A0 += A1);\n"                                                                                            \
+#define FIN_FADE                                                                                                      \
+    FIN_LIMIT(" || R2 = [P2 ++] || NOP", " || R3 = [P2 ++] || NOP")                                                   \
     "\tR0 = R0 << 4 (S);\n"                                                                                           \
     "\tR1 = R1 << 4 (S);\n"                                                                                           \
     "\tR4 = R4 + R5;\n"                                                                                               \
@@ -655,27 +613,15 @@ __asm__(FIN_FUNC(fin_out_clip)
     "\tA1 = R4.H * R1.L (M), A0 = R4.H * R1.H;\n"                                                                    \
     "\tA1 = A1 >>> 15;\n"                                                                                             \
     "\tR1 = (A0 += A1);\n"                                                                                            \
-    LOADS(END)
-#define FIN_FADE_LOADS(END)                                                                                           \
-    "\tR1 = R1 + R3 (S) || [I3 ++] = R0 || R2 = [I0 ++];\n"                                                           \
-    "\tR7 = R7 + R6 (NS) || [I3 ++] = R1 || R3 = [I0 ++];\n"                                                          \
-    "\tR0 = [I2 ++];\n"                                                                                               \
-    END "\tR1 = [I2 ++];\n"
-#define FIN_FADE_NONE(END)                                                                                            \
     "\tR1 = R1 + R3 (S) || [I3 ++] = R0 || NOP;\n"                                                                    \
-    END "\tR7 = R7 + R6 (NS) || [I3 ++] = R1 || NOP;\n"
-#define FIN_FADE_NEXT(END) FIN_FADE(FIN_FADE_LOADS, END)
-#define FIN_FADE_LAST FIN_FADE(FIN_FADE_NONE, "")
+    "2:\tR7 = R7 + R6 (NS) || [I3 ++] = R1 || NOP;\n"
 __asm__(FIN_FUNC(fin_out_fade)
         FIN_PUSH
         "\t[--SP] = P3;\n"
         FIN_OUT_SETUP
         "\tR4 = [P0 + 44];\n\tR5 = [P0 + 48];\n"
         "\tR0 = I1;\n\tR1 = 512 (X);\n\tR0 = R0 + R1;\n\tP2 = R0;\n"
-        "\tR0 = [I2 ++];\n\tR1 = [I2 ++];\n"
-        "\tR2 = [I0 ++];\n\tR3 = [I0 ++];\n"
-        "\tP0 += 52;\n"
-        FIN_OUT(FIN_FADE_NEXT, FIN_FADE_LAST, "\tR6 = [P0 ++];\n", "NOP", "\tP3")
+        FIN_OUT(FIN_FADE, "\tR6 = [P0 ++];\n", "NOP", "\tP3")
         "\tP3 = [SP++];\n"
         FIN_POP
         FIN_END(fin_out_fade));
@@ -698,20 +644,15 @@ static __attribute__((noinline)) void out_fade_c(const Out *o) { out_c(o, 0, 1);
 
 /* ---- per block ---- */
 
-/* log2(v) in Q16 (v >= 1). */
+/* log2(v) in Q16. Energies enter only when positive, peaks are rounded up and the shelf ratio is at least 1024.
+ * All fit a positive signed word, so no zero or sign-bit path in the limiter. */
 static inline int32_t lg2(uint32_t v)
 {
-    int32_t e = 0;
-    if (v & 0x80000000u) {
-        v >>= 1;
-        e = 65536;
-    }
-    if (v == 0) return LOG_MIN;
     int n = opz_norm32((int32_t)v);                     /* v << n in [2^30, 2^31) */
     uint32_t m = v << n;
     uint32_t i = (m >> 25) & 31, f = (m >> 15) & 1023;
     int32_t lo = k_log2[i], hi = k_log2[i + 1];
-    return e + ((30 - n) << 16) + lo + (((hi - lo) * (int32_t)f) >> 10);
+    return ((30 - n) << 16) + lo + (opz_mul_u16(hi - lo, f) >> 10);
 }
 
 /* The level (log2 Q16 re full scale, as an amplitude) of an energy / 4: a full-scale sine reads -3 dB. */
@@ -720,17 +661,17 @@ static inline int32_t elevel(int32_t e4)
     return e4 > 0 ? (lg2((uint32_t)e4) - 28 * 65536) >> 1 : LOG_MIN;
 }
 
-/* 2^(x/65536) << 11 for x in G_MIN..G_MAX (-12..3.94 octaves), Q27: opz_exp2_q16's bits, its shift without a branch. */
-static inline int32_t gain_q27(int32_t x)
+/* 2^(x/65536) in Q16, x in -12..3.94 octaves: opz_exp2_q16's bits, its shift without a branch. Both the band
+ * gains and the limiter fit this interval (a peak at most 16, a threshold from -6.05 to +6 dB). */
+static inline uint32_t exp_gain(int32_t x)
 {
-    x = max32(min32(x, G_MAX), G_MIN);
     int32_t i = x >> 16;
     uint32_t f = (uint32_t)x & 0xffff;
     uint32_t p = 5125;
     p = (opz_mul_u16(p, f) >> 16) + 14824;
     p = (opz_mul_u16(p, f) >> 16) + 45586;
     p = (opz_mul_u16(p, f) >> 16) + 65536;
-    return (int32_t)(((p << (i + 12)) >> 12) << 11);
+    return (p << (i + 12)) >> 12;
 }
 
 /* 1 - e^(-w) in Q15 for a one-pole at `hz`: w = 2 pi hz / 44100 = hz * 13.4686 / 2^16 octaves of e^. */
@@ -835,7 +776,7 @@ static COLD void start(State *s, int32_t target)
 static inline int32_t reduce(int32_t over, int32_t sl, int32_t w, int32_t kw)
 {
     int32_t u = over + (w >> 1), y = max32(over, 0);
-    if (kw && u > 0 && u < w) {
+    if ((uint32_t)u < (uint32_t)w) {                     /* empty for a hard knee, both paths give 0 at u = 0 */
         uint32_t q = (uint32_t)u >> 2;
         y = opz_mul_q31((int32_t)(q * q), kw);            /* u^2 / 2w */
     }
@@ -843,15 +784,15 @@ static inline int32_t reduce(int32_t over, int32_t sl, int32_t w, int32_t kw)
 }
 
 /* A compressor band's detector and envelopes, from its energy / 4 (two blocks'). */
-static inline void envelope(const State *s, int b, int32_t e4, int first)
+static inline void envelope(State *s, int b, int32_t e4, int first)
 {
     int32_t det = first ? e4 : s->det[b] + opz_mul_q31(e4 - s->det[b], s->a_det);
     int32_t l = elevel(det), fast = s->fast[b], slow = s->slow[b];
     fast += opz_mul_q31(l - fast, l > fast ? s->a_att : s->a_rel);
     slow += opz_mul_q31(l - slow, l > slow ? s->a_slow_att : s->a_slow_rel);
-    ((State *)s)->det[b] = det;
-    ((State *)s)->fast[b] = first ? l : fast;
-    ((State *)s)->slow[b] = first ? l : slow;
+    s->det[b] = det;
+    s->fast[b] = first ? l : fast;
+    s->slow[b] = first ? l : slow;
 }
 
 /* The limiter's limit for a 16 frames' peak q (Q15 at 1/16, rounded up): 1 up to `free`, else the gain that brings it
@@ -859,8 +800,8 @@ static inline void envelope(const State *s, int b, int32_t e4, int first)
 static inline int32_t limit(int32_t q, int32_t free, int32_t th)
 {
     if (q <= free) return ONE;
-    uint32_t e = opz_exp2_q16(th - (lg2((uint32_t)q) - 11 * 65536));
-    return e >= 65536 ? ONE : (int32_t)(e << 15);       /* just over `free`, the two approximations can disagree */
+    uint32_t e = exp_gain(th - (lg2((uint32_t)q) - 11 * 65536));
+    return opz_shl_q31((int32_t)e, 15);                /* just over `free`, the two approximations can disagree */
 }
 
 /* 64 frames of interleaved stereo. On master out is NULL: read and write `in`. Elsewhere (not offered there) write
@@ -883,16 +824,17 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 #endif
     int fresh = s->fresh;
     int xf0 = fresh ? 0 : s->xf, xf1 = fresh ? 0 : a > 0 ? min32(xf0 + 1, XF) : xf0 - 1;
+    int fade = xf0 != XF || xf1 != XF;
 
     /* ---- per block: what P1 sets ---- */
     int32_t target = DB(TW(TARGET_LO)) + opz_mul_q31(DB(TW(TARGET_HI) - TW(TARGET_LO)), a);
     int32_t sl = s->slope_lo + opz_mul_q31(s->slope_hi - s->slope_lo, a);
-    fract32 tone = a > 0x3fffffff ? ONE : a << 1;         /* the tone and width: full from 128 */
+    fract32 tone = opz_shl_q31(a, 1);                    /* the tone and width: full from 128 */
     int32_t low = opz_mul_q31(DB10(TW(LOW_SHELF)), tone);
     int32_t air = opz_mul_q31(s->air, tone);
     int32_t side = opz_mul_q31(DB10(TW(WIDTH)), tone);
     int32_t z = a - 0x55555555;                           /* the hard zone, from 171: the clip's drive */
-    fract32 hard = z <= 0 || xf0 != XF || xf1 != XF ? 0 : z > 0x2aaaaaaa ? ONE : z * 3;
+    fract32 hard = fade ? 0 : max32(z, 0) * 3;           /* z at most 0x2aaaaaaa */
     int32_t ceil = DB10(TW(CEILING)), th = ceil + opz_mul_q31(DB10(TW(CLIP_DRIVE)), hard);
     int32_t budget = DB(TW(BUDGET_LO)) + opz_mul_q31(DB(TW(BUDGET_HI) - TW(BUDGET_LO)), a);
     if (fresh) start(s, target);
@@ -914,7 +856,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     Apply ap;
     int32_t lg[4] = { lev + low - cl, lev - cu, lev + air - cu, lev + side - cu };
     for (int i = 0; i < 4; i++) {
-        int32_t t = gain_q27(lg[i]), g = fresh ? t : s->g[i], step = (t - g) >> 5;   /* a step per two frames */
+        int32_t t = (int32_t)(exp_gain(max32(min32(lg[i], G_MAX), G_MIN)) << 11);
+        int32_t g = fresh ? t : s->g[i], step = (t - g) >> 5;   /* a step per two frames */
         ap.g[i] = g;
         ap.d[i] = step;
         s->g[i] = g + (int32_t)((uint32_t)step << 5);
@@ -926,7 +869,6 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     o.line = s->line;
     o.w = k_fade[xf0];
     o.dw = (k_fade[xf1] - o.w) >> 6;                      /* the last frame lands on the next weight */
-    int fade = o.w != ONE || o.dw != 0;
     if (fade) KEEP(x, s->line + LINE);
 
     /* ---- pass 1, per frame, in two halves: the split, the gains (x becomes the block at 1/16), the measures ---- */
@@ -986,22 +928,20 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     } else {
         int efirst = !(s->valid & 8);
         s->valid |= 8;
-        envelope(s, 0, (int32_t)(e0 >> 2), efirst);
-        envelope(s, 1, (int32_t)(e1 >> 2), efirst);
+        for (int b = 0; b < 2; b++) envelope(s, b, (int32_t)((b ? e1 : e0) >> 2), efirst);
     }
 
     /* ---- the limiter: this block's limits, the waiting block's knots (its release slower while it keeps
      * limiting) ---- */
     int32_t thm = th - MARGIN;
-    int32_t free = (int32_t)(opz_exp2_q16(thm + 11 * 65536) >> 16) - 1;  /* the largest peak needing no limit */
+    int32_t free = (int32_t)(exp_gain(thm) >> 5) - 1;    /* the largest peak needing no limit */
     int32_t lim[2 * NSUB];
-    for (int j = 0; j < NSUB; j++) lim[j] = (int32_t)s->lt[j] << 16 | 0xffff;
-    lim[NSUB] = limit(pk[0], free, thm);
-    lim[NSUB + 1] = limit(pk[1], free, thm);
-    lim[NSUB + 2] = limit(pk[2], free, thm);
-    lim[NSUB + 3] = limit(pk[3], free, thm);
-    for (int j = 0; j < NSUB; j++) s->lt[j] = (uint16_t)(lim[NSUB + j] >> 16);
-    int32_t sf = s->avg > 0x2aaaaaaa ? ONE : s->avg * 3;
+    for (int j = 0; j < NSUB; j++) {
+        lim[j] = (int32_t)s->lt[j] << 16 | 0xffff;
+        lim[NSUB + j] = limit(pk[j], free, thm);
+        s->lt[j] = (uint16_t)(lim[NSUB + j] >> 16);
+    }
+    int32_t sf = opz_add_q31(opz_shl_q31(s->avg, 1), s->avg);
     int32_t rel = s->r_fast + opz_mul_q31(s->r_slow - s->r_fast, sf);
     int32_t k = s->knot, hold = s->hold, hold_n = (TW(LIM_HOLD) * 2822) >> 10;
     o.kn[0] = k;
@@ -1026,7 +966,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->avg += opz_mul_q31((ONE - least) - s->avg, s->a_avg);
 
     /* ---- the soft clip: from 2C - T up, flat at the ceiling C at the threshold T (top halves at half scale) ---- */
-    int32_t l14 = (int32_t)(opz_exp2_q16(th) >> 2), dc = l14 - s->c14;
+    int32_t l14 = (int32_t)(exp_gain(th) >> 2), dc = l14 - s->c14;
     int clip = hard > 0 && dc > 0;
     if (clip) {
         int sh = opz_norm32(dc) - 17;                     /* 2 dc << sh in [2^14, 2^15) */
