@@ -8,6 +8,7 @@
 import {
   ENGINE_NAME_RE,
   type EngineBundle,
+  genomeProblem,
   isSamplePlugId,
   MAX_SAFE_SLOT,
   PLUG_IDS,
@@ -104,6 +105,10 @@ export function bundleProblems(bundle: EngineBundle): string[] {
   if (!isInt(m.engine_version) || m.engine_version < 1) out.push(`${label}: engine version must be 1 or more`);
   if (!(bundle.engine instanceof Uint8Array) || bundle.engine.length === 0)
     out.push(`${label}: the engine file is empty`);
+  else if (m.genome) {
+    const p = genomeProblem(bundle.engine, true);
+    if (p) out.push(`${label}: ${p}`);
+  }
   out.push(...presetProblems(bundle.presets).map((p) => `${label}: ${p}`));
   return out;
 }

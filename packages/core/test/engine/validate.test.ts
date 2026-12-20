@@ -292,6 +292,14 @@ describe("validateManifest", () => {
     expect(errors("-mspecld-anomaly")).toMatch(/cflags/);
   });
 
+  it("checks genome: true or absent", () => {
+    const errors = (genome: unknown) =>
+      validateManifest(manifest({ genome } as Partial<EngineManifest>)).errors.join("\n");
+    expect(errors(true)).toBe("");
+    expect(errors(undefined)).toBe("");
+    expect(errors("yes")).toMatch(/genome: true or absent/);
+  });
+
   it("refuses what is not an object", () => {
     expect(validateManifest(null).errors).toEqual(["plug.json must be a JSON object"]);
   });

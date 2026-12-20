@@ -7,7 +7,7 @@
 
 import { bytesEqual } from "./bytes.ts";
 import { crc32 } from "./crc32.ts";
-import { type EngineBundle, isSamplePlugId } from "./engine/index.ts";
+import { type EngineBundle, genomeFromSerial, isSamplePlugId, withGenome } from "./engine/index.ts";
 import { buildEngineSamplesPatch, type EngineSample, engineSamplesProblems } from "./enginesamples.ts";
 import {
   afterWrite,
@@ -79,6 +79,8 @@ export interface InstallResult {
   skipped: string[];
   /** An engine already registered was replaced with a different engine_version: the OP-Z must restart to run it. */
   restartNeeded: boolean;
+  /** Genome engines installed with their reference genome: the OP-Z didn't say its serial number. */
+  referenceGenome?: string[];
 }
 
 export interface OpzOptions {
@@ -498,10 +500,22 @@ export class Opz {
           this.log(`install: already installed (${skipped.join(", ")})`);
           return { installed: [], added: [], skipped, restartNeeded: false };
         }
+        const referenceGenome: string[] = [];
+        const serial = this.#identity?.serial ?? "";
+        const genome = todo.some((b) => b.manifest.genome) && serial ? await genomeFromSerial(serial) : null;
+        const engines = todo.map((b) => {
+          if (!b.manifest.genome) return b.engine;
+          if (genome) return withGenome(b.engine, genome);
+          referenceGenome.push(b.manifest.name);
+          return b.engine;
+        });
+        for (const name of referenceGenome) {
+          this.log(`warning: ${name} gets its reference genome: your OP-Z didn't say its serial number`);
+        }
         this.nonce += 1;
         const patch = buildPatch(todo, { nonce: Math.floor(this.clock.now() * 1000) * 100 + (this.nonce % 100) });
         const files: UploadFile[] = [
-          ...todo.map((b) => ({ path: enginePath(b.manifest.name), data: b.engine })),
+          ...todo.map((b, i) => ({ path: enginePath(b.manifest.name), data: engines[i]! })),
           { path: PATCH, data: patch },
         ];
         for (const b of todo) this.log(`plan: install ${enginePath(b.manifest.name)} as plug ${b.manifest.plug.id}`);
@@ -531,7 +545,13 @@ export class Opz {
           this.log("warning: the slot map changed during the install");
         }
         this.log(`installed and verified: ${todo.map((b) => b.manifest.name).join(", ")}`);
-        return { installed: todo.map((b) => b.manifest.name), added, skipped, restartNeeded };
+        return {
+          installed: todo.map((b) => b.manifest.name),
+          added,
+          skipped,
+          restartNeeded,
+          ...(referenceGenome.length ? { referenceGenome } : {}),
+        };
       });
     });
   }

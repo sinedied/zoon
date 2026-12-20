@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bytesEqual, fromUtf8, utf8 } from "../src/bytes.ts";
 import { Opz } from "../src/device.ts";
-import type { EngineBundle } from "../src/engine/index.ts";
+import { type EngineBundle, findGenome, genomeFromSerial } from "../src/engine/index.ts";
 import { OpzConflictError, OpzRefusedError, OpzVerifyError } from "../src/errors.ts";
 import { DEMO_USER_SAMPLES, demoState, userSamplePlugId } from "../src/fake/demo.ts";
 import { FakeOpz } from "../src/fake/opz.ts";
@@ -9,7 +9,7 @@ import { projectPath, setTrackPlug } from "../src/formats/project.ts";
 import { SLOT_CONFIGURATION, serializeSlotMap, setCell } from "../src/formats/settings.ts";
 import { type DeviceIdentity, decodeIdentity, encodeIdentity } from "../src/statesync.ts";
 import { VirtualClock } from "../src/transport.ts";
-import { addForeignEngine, bundle, rejection, rig } from "./helpers.ts";
+import { addForeignEngine, bundle, genomeBundle, rejection, rig } from "./helpers.ts";
 
 describe("Opz reads", () => {
   it("reads settings, a project and the active project", async () => {
@@ -328,6 +328,30 @@ describe("Opz.install", () => {
     const result = await opz.install([bundle("zoo_lead", {}, { version: 2 }), kick]);
     expect(result.installed).toEqual(["zoo_lead", "zoo_kick"]);
     expect(result.added).toEqual(["zoo_kick"]);
+  });
+
+  it("writes the OP-Z's own genome into a genome engine, its reference genome without a serial", async () => {
+    const reference = Uint8Array.from({ length: 32 }, (_, i) => 0xa0 + i);
+    const dna = genomeBundle("zoo_dna", reference);
+    const { fake, opz } = rig();
+    expect(await opz.install([dna])).toEqual({
+      installed: ["zoo_dna"],
+      added: ["zoo_dna"],
+      skipped: [],
+      restartNeeded: false,
+    });
+    const sent = fake.files.get("engines/zoo_dna.engine")!;
+    expect(findGenome(sent)).toMatchObject({ genome: await genomeFromSerial("F0000001") });
+    expect(findGenome(dna.engine)).toMatchObject({ genome: reference });
+
+    const anonymous = rig(demoState(), { identity: { serial: "", firmware: "1.2.45+" } });
+    const result = await anonymous.opz.install([dna]);
+    expect(result.referenceGenome).toEqual(["zoo_dna"]);
+    expect(bytesEqual(anonymous.fake.files.get("engines/zoo_dna.engine")!, dna.engine)).toBe(true);
+    expect(anonymous.logs.some((l) => l.includes("zoo_dna gets its reference genome"))).toBe(true);
+
+    const broken = { ...dna, engine: bundle("zoo_dna").engine };
+    await expect(opz.install([broken])).rejects.toThrow(/zoo_dna: not a valid .engine file/);
   });
 
   it("re-imports after a failed import even though the device kept patch.json", async () => {

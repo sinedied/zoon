@@ -1,5 +1,11 @@
 import { Opz } from "../src/device.ts";
-import type { EngineBundle, EngineManifest } from "../src/engine/index.ts";
+import {
+  type EngineBundle,
+  type EngineManifest,
+  GENOME_FORMAT,
+  GENOME_MARKER,
+  packBlocks,
+} from "../src/engine/index.ts";
 import { demoState } from "../src/fake/demo.ts";
 import { FakeOpz, type FakeOpzOptions, type FakeState } from "../src/fake/opz.ts";
 import { VirtualClock } from "../src/transport.ts";
@@ -66,4 +72,15 @@ export function addForeignEngine(r: Rig): void {
   plugs.engines.push({ path: "engines/dub.engine", memoryslot: 30, version: 1 });
   plugs.plugs.push({ id: 61000, engine: "engines/dub.engine", samples: "", flags: 1, version: 1 });
   r.fake.writeSettings(plugs, r.fake.slotMap());
+}
+
+/** A genome engine's bundle: its `.engine` holds a genome block (opz_genome.h's layout) with `genome` in it. */
+export function genomeBundle(name: string, genome: Uint8Array): EngineBundle {
+  const b = bundle(name, { genome: true });
+  const block = Uint8Array.from([...GENOME_MARKER, GENOME_FORMAT, 0, 0, 0, ...genome]);
+  b.engine = packBlocks([
+    { kind: "data", target: 0x81b64000 + 0x2800 * 49, payload: new Uint8Array(64).fill(0x10) },
+    { kind: "data", target: 0x81b64000 + 0x2800 * 49 + 0x100, payload: block },
+  ]);
+  return b;
 }

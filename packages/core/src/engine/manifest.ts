@@ -155,6 +155,11 @@ export interface EngineManifest {
   doc?: EngineDoc;
   /** Extra flags for the device build, from ENGINE_CFLAGS (never the host's or the lab's builds). */
   cflags?: string[];
+  /**
+   * A genome engine (dev/sdk/include/opz_genome.h): its `.engine` carries a genome block the install fills with the
+   * OP-Z's own genome (a hash of its serial number), so each unit plays its own sound.
+   */
+  genome?: boolean;
   /** Who made it: a GitHub handle (AUTHOR_RE). Required for a community engine's release, shown as "by @author". */
   author?: string;
 }

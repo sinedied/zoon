@@ -1,3 +1,4 @@
+export * from "./genome.ts";
 export * from "./ldr.ts";
 export * from "./manifest.ts";
 export * from "./names.ts";

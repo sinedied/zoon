@@ -53,6 +53,7 @@ const MANIFEST_KEYS = [
   "doc",
   "cflags",
   "author",
+  "genome",
 ];
 const PLUG_KEYS = ["id", "version", "name", "trackmask", "flags", "parameter_names"];
 const PRESET_KEYS = ["slot", "index", "name", "default_octave", "values"];
@@ -111,6 +112,7 @@ export function validateManifest(m: unknown, opts: ManifestOptions = {}): Valida
   if (m.author !== undefined && (typeof m.author !== "string" || !AUTHOR_RE.test(m.author))) {
     errors.push("author: a GitHub handle (letters, digits and single hyphens, up to 39) or absent");
   }
+  if (m.genome !== undefined && typeof m.genome !== "boolean") errors.push("genome: true or absent");
   if (m.cflags !== undefined) {
     const f = m.cflags;
     if (!Array.isArray(f) || !f.every((x) => typeof x === "string" && ENGINE_CFLAGS.includes(x))) {
