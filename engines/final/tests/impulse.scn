@@ -1,4 +1,4 @@
-# finalizer: full-scale clicks out of silence every step at P1 200: the look-ahead brings the gain down before each,
+# final: full-scale clicks out of silence every step at P1 200: the look-ahead brings the gain down before each,
 # none passes the ceiling.
 tempo 120
 steps 16

@@ -1,4 +1,4 @@
-# finalizer: a full-scale sweep, P1 jumping between 0 and 255 (the bypass left and re-entered), then 128: no wrap, no
+# final: a full-scale sweep, P1 jumping between 0 and 255 (the bypass left and re-entered), then 128: no wrap, no
 # stuck gain, the ceiling held.
 tempo 200
 steps 24

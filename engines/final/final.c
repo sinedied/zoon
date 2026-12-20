@@ -1,5 +1,5 @@
 /*
- * finalizer — one-knob mastering for the OP-Z's master track, after the chain of TC Electronic's Finalizer 96K: a
+ * final — one-knob mastering for the OP-Z's master track, after the chain of TC Electronic's Finalizer 96K: a
  * mastering tone, mono bass and a little width, a loudness leveler, a 2-band glue compressor, then a look-ahead
  * brickwall limiter and a soft clip under a ceiling.
  *

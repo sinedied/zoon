@@ -1,4 +1,4 @@
-# finalizer: full-scale noise at P1 128 (no clip: the limiter alone): no output peak above the ceiling
+# final: full-scale noise at P1 128 (no clip: the limiter alone): no output peak above the ceiling
 # (-0.2 dBFS) once engaged.
 tempo 120
 steps 16

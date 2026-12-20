@@ -1,4 +1,4 @@
-# finalizer
+# final
 
 ![status: in development](https://img.shields.io/badge/status-in%20development-lightgrey)
 

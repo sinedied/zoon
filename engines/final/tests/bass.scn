@@ -1,4 +1,4 @@
-# finalizer: a loud 40 Hz sine at P1 255: limited under the ceiling, the gain held over each period (no riding the
+# final: a loud 40 Hz sine at P1 255: limited under the ceiling, the gain held over each period (no riding the
 # wave).
 tempo 120
 steps 16

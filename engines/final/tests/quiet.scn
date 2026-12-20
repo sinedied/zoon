@@ -1,4 +1,4 @@
-# finalizer: quiet noise (-34 dBFS) at P1 128 for 8 s: the leveler learns it and lifts it toward the target.
+# final: quiet noise (-34 dBFS) at P1 128 for 8 s: the leveler learns it and lifts it toward the target.
 tempo 120
 steps 64
 tail 0.2

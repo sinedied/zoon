@@ -1,4 +1,4 @@
-# finalizer: a saw on the master track, P1 swept up from 0 (the mix as it is) to 255 and back to 0: the crossfades in
+# final: a saw on the master track, P1 swept up from 0 (the mix as it is) to 255 and back to 0: the crossfades in
 # and out of the bypass, every zone on the way, the ceiling held.
 tempo 120
 steps 32

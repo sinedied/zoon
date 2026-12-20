@@ -1,5 +1,5 @@
 {
-  "name": "finalizer",
+  "name": "final",
   "kind": "fx",
   "master": true,
   "summary": "Mastering chain in one knob, from gentle polish to loud and dense.",
@@ -9,7 +9,7 @@
   "plug": {
     "id": 62922,
     "version": 2,
-    "name": "finalizer",
+    "name": "final",
     "trackmask": 2048,
     "flags": 0,
     "parameter_names": ["amount", "drive"]
