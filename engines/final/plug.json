@@ -18,7 +18,7 @@
   "doc": {
     "type": "gold master",
     "p1": {
-      "text": "Loudness and density. Best with the mixer's master level at 0.",
+      "text": "Loudness and density, with a touch of widening. Works best with the master track level at 0.",
       "zones": [
         {
           "to": 0,
