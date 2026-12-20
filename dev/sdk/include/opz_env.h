@@ -36,7 +36,19 @@ extern "C" {
 static inline fract32 opz_env_tick(fract32 level, fract32 coef, fract32 step)
 {
     fract32 r = opz_mul_q31(coef, level);
-    fract32 r3 = opz_mul_q31(opz_mul_q31(r, r), r);
+#if defined(__bfin__)
+    /* The square's two cross products are equal. Halve the low carry and shift the sum one bit less. */
+    fract32 r2;
+    __asm__("A1 = %1.L * %1.L (FU);\n\t"
+            "A1 = A1 >> 17;\n\t"
+            "A1 += %1.H * %1.L (M), A0 = %1.H * %1.H;\n\t"
+            "A1 = A1 >>> 14;\n\t"
+            "%0 = (A0 += A1);"
+            : "=D"(r2) : "d"(r) : "A0", "A1", "ASTAT");
+#else
+    fract32 r2 = opz_mul_q31(r, r);
+#endif
+    fract32 r3 = opz_mul_q31(r2, r);
     return opz_add_q31(r, opz_mul_q31(opz_sub_q31(0x7fffffff, r3), step));
 }
 

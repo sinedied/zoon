@@ -57,16 +57,18 @@ static inline fract32 opz_track_gain(uint32_t track)
  * C9 and 0 from C10, between two Cs by the squared fraction of the octave. Per block. */
 static inline fract32 opz_key_gain(uint32_t pitch)
 {
-    static const uint16_t g[13] = { 26214, 26214, 26214, 26214, 26214, 26214, 22938, 19661, 16384, 13107, 8192, 0, 0 };
-    const uint32_t c0 = 0x184cbbu;             /* C0, 16.35 Hz */
-    if (pitch < c0) return (fract32)g[0] << 16;
-    int o = 0;
-    while (o < 11 && (c0 << (o + 1)) <= pitch) o++;
-    if (o >= 10) return 0;
-    uint32_t f16 = (((pitch - (c0 << o)) >> o >> 5) * 2697u) >> 11;   /* fraction of the octave, 0..65535 */
-    if (f16 > 65535) f16 = 65535;
+    static const uint16_t g[] = { 26214, 22938, 19661, 16384, 13107, 8192, 0 };
+    const uint32_t c4 = 0x184cbb0u;
+    if (pitch < c4) return (fract32)g[0] << 16;
+    if (pitch >= (c4 << 6)) return 0;
+    /* Normalise to bit 30, then shift once more if still below C10. The shift count gives the octave. */
+    int k = opz_norm32((int32_t)pitch);
+    uint32_t n = pitch << k;
+    int under = n < (c4 << 6);
+    int o = 6 - k - under;
+    uint32_t f16 = ((((n << under) - (c4 << 6)) >> 15) * 2697u) >> 11;   /* 0..65535 */
     uint32_t sq = (f16 * f16) >> 16;
-    int32_t a = g[o + 1], b = g[o + 2];
+    int32_t a = g[o], b = g[o + 1];
     return (fract32)(a + (((b - a) * (int32_t)sq) >> 16)) << 16;
 }
 
@@ -97,9 +99,29 @@ static inline void opz_voice_gains(OpzGains *g, const uint32_t *params, fract32 
 
 /* ---- arithmetic without libgcc -------------------------------------------------------------------------------- */
 
+#if defined(__bfin__)
+/* A1 holds the high product. A0 keeps both cross products and the carry from the low product in 40 bits. */
+#define OPZ_MUL_U32_PARTS_                              \
+    "A1 = %2.H * %3.H, A0 = %2.L * %3.L (FU);\n\t"    \
+    "A0 = A0 >> 16;\n\t"                               \
+    "A0 += %2.H * %3.L (FU);\n\t"                      \
+    "A0 += %2.L * %3.H (FU);\n\t"
+#endif
+
 /* (a * b) >> 16 of two unsigned words, truncated to 32 bits, from four 16 x 16 products (no 64-bit maths). */
 static inline uint32_t opz_mul_u32_shr16(uint32_t a, uint32_t b)
 {
+#if defined(__bfin__)
+    /* Let GCC fold away partial products when a high half is known. */
+    if (!__builtin_constant_p(a >> 16) && !__builtin_constant_p(b >> 16)) {
+        uint32_t hi, lo;
+        __asm__(OPZ_MUL_U32_PARTS_
+                "%0 = A1.w;\n\t"
+                "%1 = A0.w;"
+                : "=d"(hi), "=d"(lo) : "d"(a), "d"(b) : "A0", "A1", "ASTAT");
+        return (hi << 16) + lo;
+    }
+#endif
     uint32_t al = a & 0xffff, ah = a >> 16, bl = b & 0xffff, bh = b >> 16;
     return (opz_mul_u16(ah, bh) << 16) + opz_mul_u16(ah, bl) + opz_mul_u16(al, bh) + (opz_mul_u16(al, bl) >> 16);
 }
@@ -107,14 +129,26 @@ static inline uint32_t opz_mul_u32_shr16(uint32_t a, uint32_t b)
 /* min((a * b) >> 16, 0x7fffffff) of two unsigned words. */
 static inline uint32_t opz_mul_u32_shr16_sat(uint32_t a, uint32_t b)
 {
-    uint32_t al = a & 0xffff, ah = a >> 16, bl = b & 0xffff, bh = b >> 16;
-    uint32_t hh = opz_mul_u16(ah, bh), mid = opz_mul_u16(ah, bl), s = mid + opz_mul_u16(al, bh);
-    if ((hh >> 15) || s < mid) return 0x7fffffffu;
-    uint32_t t = s + (opz_mul_u16(al, bl) >> 16);
-    if (t < s) return 0x7fffffffu;
-    uint32_t r = (hh << 16) + t;
-    return r < t || r > 0x7fffffffu ? 0x7fffffffu : r;
+#if defined(__bfin__)
+    /* Both terms are nonnegative, so saturate before narrowing, then again on the shift and sum. */
+    uint32_t hi, lo;
+    __asm__(OPZ_MUL_U32_PARTS_
+            "A1 = A1 (S), A0 = A0 (S);\n\t"
+            "%0 = A1.w;\n\t"
+            "%1 = A0.w;"
+            : "=d"(hi), "=d"(lo) : "d"(a), "d"(b) : "A0", "A1", "ASTAT");
+    return opz_add_q31((int32_t)lo, opz_shl_q31((int32_t)hi, 16));
+#else
+    uint32_t ah = a >> 16, bh = b >> 16;
+    uint32_t hh = opz_mul_u16(ah, bh);
+    if (hh >= 0x8000) return 0x7fffffffu;
+    /* Now ah + bh <= 65535 (if both are nonzero, at most hh + 1), so the cross terms and carry fit. */
+    uint32_t t = opz_mul_u16(ah, b) + opz_mul_u16(a, bh) + (opz_mul_u16(a, b) >> 16);
+    return t > 0x7fffffffu - (hh << 16) ? 0x7fffffffu : (hh << 16) + t;
+#endif
 }
+
+#undef OPZ_MUL_U32_PARTS_
 
 /* 2^31 / (2 m) for m in [2^30, 2^31) (a Q31 value in [0.5, 1)): a linear first guess and three Newton steps, no
  * division. Within 2 LSB. Per block. */
@@ -145,7 +179,7 @@ static inline uint32_t opz_exp2_q16(int32_t x)
     uint32_t p = 5125;
     p = (opz_mul_u16(p, f) >> 16) + 14824;
     p = (opz_mul_u16(p, f) >> 16) + 45586;
-    p = (opz_mul_u16(p, f) >> 16) + 65536;
+    p = (opz_mul_u16(p, f) >> 16) | 65536u;   /* set the integer bit in one instruction */
     if (i >= 15) return 0xffffffffu;
     return i >= 0 ? p << i : (i > -32 ? p >> -i : 0);
 }
@@ -196,22 +230,20 @@ static inline uint32_t opz_saw_recip(uint32_t inc)
     return (uint32_t)opz_recip_q31((int32_t)(inc << n)) >> (14 - n);
 }
 
-/* The two-sample polynomial BLEP residual around the saw's wrap (rare: kept out of line). */
-__attribute__((noinline, unused)) static int32_t opz__blep(uint32_t phase, uint32_t inc, uint32_t recip)
+/* Inside the wrap interval the phase's top bit is set only before the wrap. Mirror the distance and the residual. */
+static inline int32_t opz__blep(uint32_t phase, uint32_t recip)
 {
-    if (phase < inc) {                                              /* just after the wrap: t / dt */
-        int32_t x = (int32_t)opz_mul_u32_shr16(phase, recip);
-        return (int32_t)(2u * (uint32_t)x - 0x7fffffffu) - opz_mul_q31(x, x);
-    }
-    int32_t x = (int32_t)opz_mul_u32_shr16(~phase, recip);          /* just before: (1 - t) / dt */
-    return (int32_t)(0x7fffffffu - 2u * (uint32_t)x) + opz_mul_q31(x, x);
+    uint32_t mask = (uint32_t)((int32_t)phase >> 31);
+    int32_t x = (int32_t)opz_mul_u32_shr16(phase ^ mask, recip);
+    uint32_t r = 2u * (uint32_t)x - 0x7fffffffu - (uint32_t)opz_mul_q31(x, x);
+    return (int32_t)((r ^ mask) - mask);
 }
 
 /* Band-limited saw -1..1 (PolyBLEP). inc below 2^31, recip = opz_saw_recip(inc) for this block. */
 static inline fract32 opz_saw(uint32_t phase, uint32_t inc, uint32_t recip)
 {
     int32_t y = (int32_t)(phase ^ 0x80000000u);
-    if (__builtin_expect(phase + inc < 2u * inc, 0)) y = opz_sub_q31(y, opz__blep(phase, inc, recip));
+    if (__builtin_expect(phase + inc < 2u * inc, 0)) y = opz_sub_q31(y, opz__blep(phase, recip));
     return y;
 }
 
