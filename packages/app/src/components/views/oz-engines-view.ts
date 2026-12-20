@@ -151,6 +151,12 @@ export class OzEnginesView extends LitElement {
         padding-top: var(--s5);
         border-top: 3px solid var(--ink);
       }
+      /* the community engines hidden: one line inviting to them, under a hairline after the last engine */
+      .invite {
+        max-width: none;
+        padding-top: var(--s5);
+        border-top: 1px solid var(--rule);
+      }
       .part h2 {
         font-size: var(--text-2xl);
         padding: 0;
@@ -1148,7 +1154,7 @@ export class OzEnginesView extends LitElement {
           ? nothing
           : show
             ? this.#community(community)
-            : html`<p class="lede">
+            : html`<p class="lede invite">
               More engines are made by other OP-Z users.
               <button class="link" @click=${() => app.setCommunity(true)}>Show the community engines</button>
             </p>`
