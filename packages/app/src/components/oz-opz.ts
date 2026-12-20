@@ -1,4 +1,4 @@
-import { arcPath, BYTE_RANGE, crossPath, knobAngle, polar } from "@zoon/core/play/dial.ts";
+import { arcPath, BYTE_RANGE, crossPath, knobAngle, pixelsPerStep, polar, wheelSteps } from "@zoon/core/play/dial.ts";
 import { BLACK_KEYS, blackAfter, keyNote, keyVelocity, noteName, WHITE_KEYS } from "@zoon/core/play/keys.ts";
 import {
   BAND_H,
@@ -100,8 +100,11 @@ const OS_BAND_NAMES = ["project", "mixer", "tempo", "screen"] as const;
 const OS_LED_ENCODER = 40;
 const OS_LED_MIC = 51;
 const OS_LED_POWER = 52;
-/** The encoder's line turns this much a detent (the device's encoders are endless: the angle only answers the hand). */
-const OS_DETENT_DEG = 360 / 32;
+/**
+ * With no dials given, the encoder's line turns this much a step, a byte's share of the dial's travel (the device's
+ * encoders are endless: the angle only answers the hand).
+ */
+const OS_DETENT_DEG = 270 / 255;
 
 /**
  * An LED: unlit, a dark dot; lit in `colour`, a glow around a brighter core with a small highlight, so every colour
@@ -139,7 +142,8 @@ const mark = (x: number, y: number, m: Mark) =>
  * the above applies: `lights` holds the 53 LEDs' colours in the OS's order (null: unlit, blinking is the caller's), every
  * key is live by its OS id (`os-key` {id, down}, a right click `os-latch` {id}), the top edge's four prints included,
  * `down` draws the keys held and `latched` the keys latched, and the encoders turn relatively (`os-turn` {index,
- * delta}: drag, wheel, arrows). Given `dials` (the page the OS's dials are on), each encoder turns to its knob's
+ * delta}) at the lab's knob speed: a step a pixel dragged right or up (Shift a quarter), four a wheel notch, one an
+ * arrow. Given `dials` (the page the OS's dials are on), each encoder turns to its knob's
  * value and shows it and its name under it, kept readable when the drawing is scaled down.
  */
 export class OzOpz extends LitElement {
@@ -200,7 +204,10 @@ export class OzOpz extends LitElement {
   #pointers = new Map<number, number>();
   /** The emulator's mode: the OS key each pointer holds, the encoder a pointer turns and the lines' angles. */
   #osPointers = new Map<number, number>();
-  #osTurn: { pointerId: number; index: number; y: number } | null = null;
+  /** A drag on an encoder: where it started and the steps it sent so far (the lab's knob speed). */
+  #osTurn: { pointerId: number; index: number; x: number; y: number; sent: number } | null = null;
+  /** Wheel pixels not yet a step, per encoder. */
+  #osWheel = [0, 0, 0, 0];
   #osAngles = [0, 0, 0, 0];
   /** The drawing's rendered width over its viewBox's: below 1 when scaled down. */
   #scale = 1;
@@ -911,19 +918,24 @@ export class OzOpz extends LitElement {
           if (e.button > 0) return;
           e.preventDefault();
           (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-          this.#osTurn = { pointerId: e.pointerId, index: i, y: e.clientY };
+          this.#osTurn = { pointerId: e.pointerId, index: i, x: e.clientX, y: e.clientY, sent: 0 };
         }}
         @pointermove=${(e: PointerEvent) => {
           const t = this.#osTurn;
           if (!t || t.pointerId !== e.pointerId) return;
-          const steps = Math.trunc((t.y - e.clientY) / 4);
-          if (!steps) return;
-          t.y -= steps * 4;
-          this.#osTurnBy(i, steps);
+          // as the lab's knobs: a step a pixel right or up, a quarter of that with Shift, counted from the drag's start
+          const dist = (e.clientX - t.x - (e.clientY - t.y)) * (e.shiftKey ? 0.25 : 1);
+          const steps = Math.trunc(dist / pixelsPerStep(BYTE_RANGE));
+          if (steps === t.sent) return;
+          this.#osTurnBy(i, steps - t.sent);
+          t.sent = steps;
         }}
         @wheel=${(e: WheelEvent) => {
           e.preventDefault();
-          this.#osTurnBy(i, e.deltaY < 0 ? 1 : -1);
+          const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+          const { steps, acc } = wheelSteps(BYTE_RANGE, this.#osWheel[i] ?? 0, dy, e.shiftKey);
+          this.#osWheel[i] = acc;
+          this.#osTurnBy(i, steps);
         }}
         @keydown=${(e: KeyboardEvent) => {
           const step =

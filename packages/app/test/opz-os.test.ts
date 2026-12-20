@@ -47,14 +47,28 @@ describe("oz-opz, the emulator's mode", () => {
     expect(find("shift").classList.contains("latched")).toBe(true);
   });
 
-  it("turns the encoders relatively, with no readout", async () => {
+  it("turns the encoders relatively at the lab's knob speed, with no readout", async () => {
     const { el, events, find } = await device({});
     const enc = find("blue encoder");
-    enc.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true, cancelable: true }));
+    const wheel = (deltaY: number) =>
+      enc.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+    wheel(-100);
+    wheel(-10);
+    wheel(-15);
     enc.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    const pointer = (type: string, x: number, y: number) =>
+      enc.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, bubbles: true, button: 0 }));
+    pointer("pointerdown", 100, 100);
+    pointer("pointermove", 100, 90);
+    pointer("pointermove", 106, 90);
+    pointer("pointermove", 100, 103);
     expect(events).toEqual([
+      ["os-turn", { index: 1, delta: 4 }],
       ["os-turn", { index: 1, delta: 1 }],
       ["os-turn", { index: 1, delta: -1 }],
+      ["os-turn", { index: 1, delta: 10 }],
+      ["os-turn", { index: 1, delta: 6 }],
+      ["os-turn", { index: 1, delta: -19 }],
     ]);
     expect(el.shadowRoot!.querySelector(".value")).toBeNull();
   });
