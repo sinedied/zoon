@@ -148,6 +148,10 @@ typedef struct Scenario {
 
 void scenario_defaults(Scenario *sc, int default_track);
 int scenario_load(Scenario *sc, const char *path, int default_track);
+/* 64 hex digits into a genome's 32 bytes: 0, or -1 if they are not. */
+int genome_parse(const char *hex, uint8_t out[32]);
+/* A scenario's `genome HEX` line (read before the engine loads, as initModule uses it): 1 found, 0 none, -1 bad. */
+int scenario_genome(const char *path, uint8_t out[32]);
 const char *track_name(int track);
 int track_from_name(const char *s);
 
@@ -163,7 +167,14 @@ typedef struct Engine {
     void (*render)(fract32 *, uint32_t, int32_t, void *, const uint32_t *, ADSR *);
     void (*renderFX)(const uint32_t *, fract32, void *, const fract32 *, fract32 *, fract32);
     uint32_t mem_request;
+    /* Its genome block (dev/sdk/include/opz_genome.h, 40 bytes), NULL if it has none. */
+    volatile uint8_t *genome;
 } Engine;
+
+/* A genome (32 bytes) engine_load writes into the engine's genome block before its initModule (an error if it has
+ * none): opzsim's --genome or a scenario's `genome` line, websim's ws_genome. NULL: the engine keeps its own (its
+ * reference). Set for the engine under test only: cleared before a source or FX engine loads. */
+extern const uint8_t *g_genome;
 
 /* Resolve the exports (dlopen, or the linked-in symbols in the wasm build) and call initModule. 0 ok. */
 int engine_load(Engine *e, const char *path, const ModuleCallbackInterface *cb);

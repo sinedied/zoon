@@ -17,6 +17,8 @@
 #pragma weak onNoteOff
 #pragma weak render
 #pragma weak renderFX
+#pragma weak opz_genome
+extern volatile uint8_t opz_genome[];
 
 /* Other engines are linked in with their entry points renamed (make wasm SOURCE_DIR=, FX1_DIR=, FX2_DIR=): a source
  * synth for an effect under test (opzsrc_*), zoon effects on FX1 (opzfx1_*) and FX2 (opzfx2_*) beside the engine
@@ -60,6 +62,7 @@ LINKED(opzfx2)
         (E)->onNoteOff = P##_onNoteOff;                                                                               \
         (E)->render = P##_render;                                                                                     \
         (E)->renderFX = P##_renderFX;                                                                                 \
+        (E)->genome = NULL;                                                                                           \
     } while (0)
 
 static int resolve(Engine *e, const char *path)
@@ -74,6 +77,7 @@ static int resolve(Engine *e, const char *path)
         e->onNoteOff = onNoteOff;
         e->render = render;
         e->renderFX = renderFX;
+        e->genome = opz_genome;
         return 0;
     }
     return e->initModule ? 0 : -1;
@@ -104,9 +108,29 @@ static int resolve(Engine *e, const char *path)
     *(void **)&e->onNoteOff = dlsym(h, "onNoteOff");
     *(void **)&e->render = dlsym(h, "render");
     *(void **)&e->renderFX = dlsym(h, "renderFX");
+    e->genome = dlsym(h, "opz_genome");
     return 0;
 }
 #endif
+
+const uint8_t *g_genome;
+
+/* Write g_genome into the engine's genome block (marker "ZDNA", format 1, 3 pad bytes, the 32 bytes). */
+static int write_genome(Engine *e)
+{
+    volatile uint8_t *b = e->genome;
+    if (!g_genome) return 0;
+    if (!b) {
+        sim_error("%s: a genome was given, but the engine has no genome block (opz_genome.h)", e->name);
+        return -1;
+    }
+    if (b[0] != 'Z' || b[1] != 'D' || b[2] != 'N' || b[3] != 'A' || b[4] != 1) {
+        sim_error("%s: its genome block is not opz_genome.h's format 1", e->name);
+        return -1;
+    }
+    for (int i = 0; i < 32; i++) b[8 + i] = g_genome[i];
+    return 0;
+}
 
 int engine_load(Engine *e, const char *path, const ModuleCallbackInterface *cb)
 {
@@ -127,6 +151,7 @@ int engine_load(Engine *e, const char *path, const ModuleCallbackInterface *cb)
     if (!e->render && !e->renderFX) sim_error("%s: exports neither render (instrument) nor renderFX (effect)", e->name);
     if (g_errors) return -1;
     e->is_fx = e->renderFX != NULL;
+    if (write_genome(e)) return -1;
 
     uint32_t req = 0;
     g_call = "initModule";

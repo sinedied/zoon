@@ -91,6 +91,7 @@ static void usage(FILE *f)
                "      --fx1 MODEL     FX1's model in the chain unless `fx1`: delay (default), reverb, dist, crush,\n"
                "                      fdnreverb, chorus2\n"
                "      --fx2 MODEL     FX2's, unless `fx2`: fdnreverb (default), reverb, dist, crush, chorus2\n"
+               "      --genome HEX    a genome engine's 32 bytes (64 hex digits), over a scenario's `genome` line\n"
                "      --no-check-add  skip the probe renders (adds into out, per-voice globals, voice peak)\n"
                "      --werror        warnings fail the run (exit 4)\n"
                "  -v, --verbose       log events and callbacks\n");
@@ -155,6 +156,7 @@ static void json_str(FILE *f, const char *s)
 int main(int argc, char **argv)
 {
     const char *engine = NULL, *out = NULL, *json = NULL, *scenario = NULL, *track_arg = NULL, *source = NULL;
+    const char *genome_arg = NULL;
     int trackmask = -1, check_add = 1, werror = 0, chain = 0, flags = -1, fx[2] = { -1, -1 };
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -167,6 +169,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--no-check-add")) check_add = 0;
         else if (!strcmp(a, "--chain")) chain = 1;
         else if (!strcmp(a, "--source")) source = VALUE();
+        else if (!strcmp(a, "--genome")) genome_arg = VALUE();
         else if (!strcmp(a, "--flags")) flags = (int)strtol(VALUE(), NULL, 0) & 0xff;
         else if (!strcmp(a, "--fx1") || !strcmp(a, "--fx2")) {
             int k = a[4] == '1' ? 0 : 1, m = sim_fx_from_name(VALUE());
@@ -192,9 +195,26 @@ int main(int argc, char **argv)
     signal(SIGILL, on_crash);
     signal(SIGFPE, on_crash);
 
+    static uint8_t genome[32];
+    if (genome_arg) {
+        if (genome_parse(genome_arg, genome)) {
+            fprintf(stderr, "error   --genome is 64 hex digits (32 bytes)\n");
+            return 1;
+        }
+        g_genome = genome;
+    } else {
+        int found = scenario_genome(scenario, genome);
+        if (found < 0) {
+            fprintf(stderr, "error   %s: genome is 64 hex digits (32 bytes)\n", scenario);
+            return 1;
+        }
+        if (found) g_genome = genome;
+    }
+
     static ModuleCallbackInterface cb;
     sim_callbacks_init(&cb);
     if (engine_load(&s_engine, engine, &cb)) return 2;
+    g_genome = NULL;
 
     int default_track = s_engine.is_fx ? OPZ_TRACK_FX1 : OPZ_TRACK_LEAD;
     if (track_arg && (default_track = track_from_name(track_arg)) < 0) {

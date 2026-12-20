@@ -135,6 +135,36 @@ void scenario_defaults(Scenario *sc, int default_track)
                        fputc('\n', stderr); ok = 0; goto done; } while (0)
 #define NEED(n) do { if (argc != (n)) FAIL("%s takes %d argument(s)", argv[0], (n) - 1); } while (0)
 
+int genome_parse(const char *hex, uint8_t out[32])
+{
+    if (strlen(hex) != 64) return -1;
+    for (int i = 0; i < 64; i++) {
+        char c = hex[i];
+        int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (v < 0) return -1;
+        if (i & 1) out[i >> 1] = (uint8_t)(out[i >> 1] | v);
+        else out[i >> 1] = (uint8_t)(v << 4);
+    }
+    return 0;
+}
+
+int scenario_genome(const char *path, uint8_t out[32])
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char buf[2048];
+    int found = 0;
+    while (fgets(buf, sizeof buf, f)) {
+        char *hash = strchr(buf, '#'), *tok;
+        if (hash) *hash = 0;
+        if (!(tok = strtok(buf, " \t\r\n")) || strcmp(tok, "genome")) continue;
+        tok = strtok(NULL, " \t\r\n");
+        found = tok && !genome_parse(tok, out) ? 1 : -1;
+    }
+    fclose(f);
+    return found;
+}
+
 int scenario_load(Scenario *sc, const char *path, int default_track)
 {
     scenario_defaults(sc, default_track);
@@ -293,6 +323,10 @@ int scenario_load(Scenario *sc, const char *path, int default_track)
                 FAIL("unknown input %s", k);
             }
             if (sc->in_amp < 0 || sc->in_amp > 1) FAIL("input amplitude is 0..1");
+        } else if (!strcmp(cmd, "genome")) {
+            uint8_t g[32];
+            NEED(2);
+            if (genome_parse(argv[1], g)) FAIL("genome is 64 hex digits (32 bytes)");
         } else if (!strcmp(cmd, "chain")) {
             NEED(2);
             if (strcmp(argv[1], "on") && strcmp(argv[1], "off")) FAIL("chain on|off");

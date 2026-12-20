@@ -55,6 +55,7 @@ Our own model of the OS around an engine: [dev/docs/host.md](../docs/host.md) de
 | Arpeggiator | random draws from its own generator. The track's note length is `note_length` (default 64 = 10 ticks) |
 | Sequencer | `sequencerGetValue`: 2 FX timing (default 5 = 3/16), 3 its flag, 4 tempo (whole BPM), 5 playing, 6 global step (wraps at 16), 7 tick (24 per step, one ahead of the position played), 8 → 0, others −1. `seq` overrides any id. `sequencerSetValue` stores 1–3 (1, the tape ducker, is reset only when a render starts, as the OS only at boot) |
 | Tables | `g_sine`, `g_sineTable`, `k_lp_table`, `rFilterCoeffs` (its edge columns 30 and 34 TE's constants), `releaseTable` in the device formats, from formulas, libm-free |
+| Genomes | before `initModule`, the 32 bytes of `--genome`, a scenario's `genome` line or the lab's `ws_genome` go into a genome engine's block (`opz_genome`, found by `dlsym` or linked); an error on an engine without one |
 | Samples | `getSample` serves one slice for the pack of a `sample` line, for every note, else NULL: `sample builtin`'s one-second decaying 440 Hz sine, or the frames of `sample file` (or the lab's, `ws_sample_data`). Its `rate` is unity, its `knobs` 8192, its loop points 0 |
 | Tape | an effect under test on `tape` gets the instrument tracks marked for tape (`tape`, default all) at full level. Engine-only renders are the effect's output |
 
@@ -88,6 +89,7 @@ One directive per line. `#` starts a comment (so write sharps as flats: `Eb4`, n
 | Directive | |
 |---|---|
 | `tempo BPM` | 20–400, also what the tempo key returns |
+| `genome HEX` | a genome engine's 32 bytes (64 hex digits), written into its genome block before `initModule` ([engines.md § Genome engines](../docs/engines.md#genome-engines)). opzsim's `--genome HEX` (`opz sim --genome`, `--genomes N`) wins over it. Without either, the engine plays its reference genome |
 | `steps N`, `tail SECONDS` | the render's length: N steps plus the tail |
 | `track NAME` | the track of the lines that follow: `kick snare perc sample bass lead arp chord fx1 fx2 tape master` (or 1–12) |
 | `preset b0 … b17` | the 18 parameter bytes, from the start, unsmoothed |

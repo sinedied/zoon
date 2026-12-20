@@ -7,7 +7,8 @@
  * 128 interleaved Q31 values from the returned pointer. Effects read their input from ws_input() (fill it before
  * ws_block). Errors and warnings (the ABI checks) go to a text log: ws_log, ws_log_clear.
  *
- * An instrument's sample pack, when it plays one: ws_sample_data before ws_setup.
+ * An instrument's sample pack, when it plays one: ws_sample_data before ws_setup. A genome engine's specimen: ws_genome
+ * before ws_setup.
  *
  * Call the reactor's _initialize first. Of the WASI imports only clock_time_get matters (host timing stats): the
  * others can be stubs returning ENOSYS (52), as the host prints nothing and reads no file in this build.
@@ -131,6 +132,7 @@ WS_EXPORT("ws_setup") int ws_setup(int track, const uint8_t *params)
 {
     sim_callbacks_init(&s_cb);
     if (engine_load(&s_engine, "engine", &s_cb)) return 2;
+    g_genome = NULL;
     if (track < 0 || track >= SIM_TRACKS) track = s_engine.is_fx ? OPZ_TRACK_FX1 : OPZ_TRACK_LEAD;
     s_track = track;
     scenario_defaults(&s_sc, track);
@@ -150,6 +152,19 @@ WS_EXPORT("ws_setup") int ws_setup(int track, const uint8_t *params)
     host_note_log(0);
     return host_setup(&s_engine, source, &s_sc, 1) ? 1 : 0;
 }
+
+/* Before ws_setup: a genome engine's 32 bytes (dev/sdk/include/opz_genome.h), which the page writes at the returned
+ * pointer; ws_setup writes them into the engine's genome block before its initModule (and fails, 2, when it has
+ * none). Not called: the engine plays its reference genome. */
+static uint8_t s_genome[32];
+WS_EXPORT("ws_genome") uint8_t *ws_genome(void)
+{
+    g_genome = s_genome;
+    return s_genome;
+}
+
+/* 1 when the engine under test has a genome block, valid after ws_setup. */
+WS_EXPORT("ws_has_genome") int ws_has_genome(void) { return s_engine.genome != NULL; }
 
 /* Before ws_setup: the instrument tracks' sample pack, `frames` of 16-bit mono at 44.1 kHz (at most 6 s, the rest
  * dropped) the page writes at the returned pointer, served by getSample as `sample file` is; 0 frames: no pack. */

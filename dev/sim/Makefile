@@ -153,7 +153,7 @@ wasm-check:
 # at the same time (the lab rebuilds an effect alone and with a source synth) never share a file, a failed build
 # keeps the last good module, and a reader never sees a half-written one.
 rename = -DinitModule=$(1)_initModule -Dinit=$(1)_init -DonNoteOn=$(1)_onNoteOn -DonNoteOff=$(1)_onNoteOff \
-         -Drender=$(1)_render -DrenderFX=$(1)_renderFX
+         -Drender=$(1)_render -DrenderFX=$(1)_renderFX -Dopz_genome=$(1)_opz_genome
 # $(call linked,DIR,GEN_DIR,PREFIX): compile a linked engine's files into $$tmp/PREFIX-*.o
 linked = $(if $(1),for f in "$(1)"/*.c; do "$(WASM_CC)" $(WASM_FLAGS) -std=c11 $(call rename,$(3)) -I"$(1)" \
          $(if $(2),-I"$(2)") -c "$$f" -o "$$tmp/$(3)-$$(basename "$$f" .c).o"; done;)

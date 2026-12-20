@@ -22,6 +22,11 @@ export interface Ws {
   ws_table_get?(cell: number): number;
   /** Cells of every table (modules built before tables existed lack these). */
   ws_table_cells?(): number;
+  /** Before ws_setup: where a genome engine's 32 bytes go (dev/sdk/include/opz_genome.h). Modules built before
+   * genomes lack it. */
+  ws_genome?(): number;
+  /** 1 when the engine has a genome block (after ws_setup). */
+  ws_has_genome?(): number;
   ws_input(): number;
   ws_gain(g: number): void;
   ws_block(): number;
@@ -194,6 +199,8 @@ export interface SetupOptions {
   /** The sample pack the instrument tracks' getSample serves (16-bit mono at 44.1 kHz, cut at 6 s), as opzsim's
    * `sample file`; absent: none. */
   sample?: Int16Array;
+  /** A genome engine's genome (32 bytes): an OP-Z's or a random specimen; absent: its reference genome. */
+  genome?: Uint8Array;
   print?: (text: string) => void;
 }
 
@@ -240,6 +247,7 @@ export function instantiate(bytes: BufferSource | WebAssembly.Module, opts: Setu
     ws.free(sp);
     if (sc !== 0) throw new SetupError(`no source synth on track ${opts.source.track} (ws_source ${sc})`, "");
   }
+  if (opts.genome && ws.ws_genome) new Uint8Array(ws.memory.buffer, ws.ws_genome(), 32).set(opts.genome);
   const p = bytes18(opts.params);
   const code = ws.ws_setup(opts.track, p);
   ws.free(p);
