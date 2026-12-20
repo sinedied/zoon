@@ -798,9 +798,10 @@ export class OzEnginesView extends LitElement {
   }
 
   /**
-   * Puts a strip's ranges under their names when one chip can't hold its name and range on a line. Then every range
-   * must show whole: each chip at least as wide as its range (its name may end in an ellipsis), still as wide as its
-   * share of the travel when they all fit; when they can't fit on one line, the chips wrap in even columns.
+   * Puts a strip's ranges under their names when one chip can't hold its name and range on a line. Then each chip is
+   * as wide as its share of the travel but at least as wide as its name and its range, when the strip has room for
+   * them all; else at least as wide as its range (its name may end in an ellipsis); and when even the ranges can't
+   * fit on one line, the chips wrap in even columns.
    */
   #fit() {
     for (const strip of this.renderRoot.querySelectorAll<HTMLElement>(".zones")) {
@@ -820,17 +821,23 @@ export class OzEnginesView extends LitElement {
         return name.scrollWidth + 4 + range.scrollWidth > chip.clientWidth - pad(chip) - 2;
       });
       if (!tight) continue;
-      // a range whole; a play mode its dot and the start of its name (measured on a line: stacked, a range stretches)
-      const floors = chips.map((chip) => {
-        const range = chip.querySelector<HTMLElement>(".label");
-        const name = chip.querySelector<HTMLElement>("b");
-        const need = range ? range.scrollWidth : 10 + Math.min(name?.scrollWidth ?? 0, 24);
-        return Math.ceil(need + pad(chip) + 1);
+      // measured on a line (stacked, a range stretches): a chip's name and range whole, or its range alone; a play
+      // mode its dot and its name, or the start of it
+      const widths = chips.map((chip) => {
+        const range = chip.querySelector<HTMLElement>(".label")?.scrollWidth;
+        const name = chip.querySelector<HTMLElement>("b")?.scrollWidth ?? 0;
+        const floor = (need: number) => Math.ceil(need + pad(chip) + 1);
+        return range === undefined
+          ? { whole: floor(10 + name), least: floor(10 + Math.min(name, 24)) }
+          : { whole: floor(Math.max(name, range)), least: floor(range) };
       });
       strip.classList.add("stack");
       const gap = Number.parseFloat(getComputedStyle(strip).columnGap) || 0;
       const room = strip.clientWidth - gap * (chips.length - 1);
-      if (floors.reduce((a, b) => a + b, 0) <= room) {
+      const sum = (floors: number[]) => floors.reduce((a, b) => a + b, 0);
+      const whole = widths.map((w) => w.whole);
+      const floors = sum(whole) <= room ? whole : widths.map((w) => w.least);
+      if (sum(floors) <= room) {
         const cols = chips.map((chip, i) => `minmax(${floors[i]}px, ${chip.dataset.share ?? 1}fr)`);
         strip.style.setProperty("--fit", cols.join(" "));
       } else {
