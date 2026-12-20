@@ -66,7 +66,9 @@ export class LabGenome extends LitElement {
   render() {
     const g = this.#state.value.genome;
     const what = !g
-      ? html`<span class="note">the reference genome (the simulator's, the goldens', an OP-Z without a serial)</span>`
+      ? html`<span class="note" title="the engine's reference genome: the simulator's, the goldens', an OP-Z without a serial"
+          >[reference]</span
+        >`
       : html`<span class="hex">${g.hex.slice(0, 8)}</span>
           <span class="note"
             >${g.from === "serial" ? `serial ${g.serial}: what an install writes` : g.from === "random" ? "random" : "pasted"}</span
