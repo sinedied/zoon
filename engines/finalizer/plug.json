@@ -2,7 +2,7 @@
   "name": "finalizer",
   "kind": "fx",
   "master": true,
-  "summary": "One-knob mastering for the master track: tone, glue, loudness and a brickwall ceiling.",
+  "summary": "Mastering chain in one knob, from gentle polish to loud and dense.",
   "memoryslot": 55,
   "engine_version": 1,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
@@ -15,6 +15,28 @@
     "parameter_names": ["amount", "drive"]
   },
   "presets": "presets.json",
+  "doc": {
+    "type": "loud polished finish",
+    "p1": {
+      "text": "Loudness and density. Best with the mixer's master level at 0.",
+      "zones": [
+        {
+          "to": 0,
+          "name": "off"
+        },
+        {
+          "to": 170,
+          "name": "loudness"
+        },
+        {
+          "to": 255,
+          "name": "+ clip"
+        }
+      ]
+    },
+    "p2": false,
+    "keys": false
+  },
   "tweaks": [
     {
       "name": "xover",
