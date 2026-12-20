@@ -1,5 +1,5 @@
 # finalizer: full-scale noise at P1 255 (the hard zone: the limiter lets peaks over the ceiling and the soft clip
-# rounds them): no output peak above the ceiling (-1 dBFS)
+# rounds them): no output peak above the ceiling (-0.2 dBFS)
 # once engaged (the first block after the bypass passes the mix as it is, then 4 crossfade into the output).
 tempo 120
 steps 16
@@ -9,4 +9,4 @@ input noise 1.0
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 param p1 255
 expect sound 0 16
-expect peak_below -0.9 1 16
+expect peak_below -0.15 1 16

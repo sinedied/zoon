@@ -46,11 +46,11 @@
     {
       "name": "air_shelf",
       "default": 25,
-      "min": -60,
+      "min": -40,
       "max": 80,
       "decimals": 1,
       "unit": "dB",
-      "description": "air band's gain from P1 128 up (scaled in from P1 0)"
+      "description": "air shelf's gain at the top of the band from P1 128 up (scaled in from P1 0): the band's own gain is set so the shelf reaches it, cuts stop near -4 dB"
     },
     {
       "name": "width",
@@ -230,7 +230,7 @@
     },
     {
       "name": "ceiling",
-      "default": -10,
+      "default": -2,
       "min": -60,
       "max": 0,
       "decimals": 1,

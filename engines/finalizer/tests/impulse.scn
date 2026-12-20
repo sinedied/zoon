@@ -8,4 +8,4 @@ input impulse 1 0.99
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 param p1 200
 expect sound 0 16
-expect peak_below -0.9 1 16
+expect peak_below -0.15 1 16

@@ -7,4 +7,4 @@ input noise 0.02
 preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 param p1 128
 expect sound 0 64
-expect peak_below -0.9 1 64
+expect peak_below -0.15 1 64

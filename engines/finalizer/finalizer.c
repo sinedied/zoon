@@ -11,11 +11,14 @@
  * On master the OS calls renderFX with out = NULL: the engine works in place on `in`, the main mix, after FX1 and FX2
  * and before the OS's master filter, DC blocker, the bounce tap, its compressor, level and drive. Master has one page
  * (P1, P2, filter, resonance): no pan, level, LFO or notes reach it, `gain` is always 1.0, its words are smoothed by
- * the OS (~93 ms). The ceiling holds at the bounce tap: the OS's master level after it can still raise the output.
+ * the OS (~93 ms). The ceiling holds at the bounce tap: the OS's master level after it raises the output (x1.75 at
+ * 128) into its own clip, so the mixer's master level is best at 0 with this engine.
  *
  * Signal path, per frame, in mid and side (M = (L + R) / 2, S = (L - R) / 2):
  *   M: low = two one-poles at the crossover (12 dB/oct), rest = M - low, mid = a one-pole of rest at the air edge,
- *      air = rest - mid (low + mid + air = M exactly). S: its one-pole at the crossover taken off (mono bass)
+ *      air = rest - mid (low + mid + air = M exactly: equal gains give the input back, 0 dB and 0 degrees at every
+ *      frequency, the shelves are minimum phase, under 7 degrees at the defaults). S: its one-pole at the crossover
+ *      taken off (mono bass)
  *   M' = gLow * low + gMid * mid + gAir * air, S' = gSide * S_high, back to L and R at 1/16 (pass 1)
  *   every gain in dB folded into those four, ramped across the block: the leveler (all four), the low band's
  *   compressor (gLow), the upper band's (the other three), the tone (gLow, gAir) and the width (gSide)
@@ -49,17 +52,19 @@
  * smoothstep. Back to P1 0, 8 blocks crossfade out and the next block starts over.
  *
  * Measured on version 1's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -17.5 LUFS,
- * peaks -4.5 dBFS, a breakdown 5.3 dB quieter): P1 40 -16.2 LUFS (crest 14.2 -> 13.9 dB), 128 -12.9, 200 -10.7, 255
- * -9.1 (crest 9.1 dB), every output peak at or under -1.00 dBFS once engaged. The breakdown stays 4.5 dB under the
- * groove at 128 (4.0 at 255), the groove after it as loud as before it. Bands at 128: low +0.7 dB and air +0.8 dB
- * against the mids, side +0.9 dB above the crossover. A sustained full-scale 40 Hz sine at the ceiling: no
- * measurable THD at 128 (the 25 ms hold spans its period, 0.37 % with no hold), 3.5 % at 255, the soft clip's own
- * (1.4 % at 100 Hz). A clip drive of 1.5 dB buys +0.9 LU at 255, 3 dB only +1.2. The band gains are multiplied at
- * 32 bits (the cross products of their low halves too): a 16-bit gain's 1/2048 steps showed as the leveler eased.
+ * peaks -4.5 dBFS, a breakdown 5.3 dB quieter): P1 40 -16.2 LUFS (crest 14.2 -> 14.0 dB), 128 -12.8 (13.6), 200 -10.6
+ * (11.4), 255 -8.9 (9.7), every output peak at or under the ceiling once engaged (-0.20 dBFS). The breakdown stays 4.5
+ * dB under the groove at 128 (4.0 at 255), the groove after it as loud as before it. At 128 against the mids: low +0.6
+ * dB, air (over 9 kHz) +2.0 dB, side +0.9 dB above the crossover. The tone alone at 255: +1.2 dB at 30 Hz (the full
+ * gain toward DC), 0 at 120 Hz and 1 kHz, +1.7 dB at 9 kHz, +2.3 at 16 kHz, +2.4 at 20 kHz. A sustained full-scale 40
+ * Hz sine at the ceiling: no measurable THD at 128 (the 25 ms hold spans its period, 0.37 % with no hold), 3.5 % at
+ * 255, the soft clip's own (1.4 % at 100 Hz). A clip drive of 1.5 dB buys +0.9 LU at 255, 3 dB only +1.2. The band
+ * gains are multiplied at 32 bits (the cross products of their low halves too): a 16-bit gain's 1/2048 steps showed as
+ * the leveler eased.
  *
  * CPU (`opz cycles`, measured on version 1's code): 88 per sample on average over the cases, ~92-95 steady under
- * the hard zone, 105 at P1 255 (the clip), 106.6 in the worst block (the plug selected again while playing, the knobs
- * moving: a crossfade's blocks), 1.6 at P1 0. The soak's costliest block 110.6 (P1 latched from 0 to 192 by a note
+ * the hard zone, 105 at P1 255 (the clip), 106.5 in the worst block (the plug selected again while playing, the knobs
+ * moving: a crossfade's blocks), 1.6 at P1 0. The soak's costliest block 110.3 (P1 latched from 0 to 192 by a note
  * on master, past the OS's smoothing: a crossfade's block with the dry mix kept), under TE's chorus's 116 in every
  * block. Per frame: the split 28 instructions, the gains 16.5 (a step every two frames), the detection 5.5, the output
  * 9 (26 with the clip, 22 crossfading, plus 4 a sample keeping the dry mix). The per-block C 25.6 steady, 29.7 at
@@ -152,6 +157,7 @@ typedef struct State {
     int32_t kw;                   /* the knee: 2^34 / its width (log2 Q16), 0 for a hard one */
     int32_t slope_lo, slope_hi;   /* the compressor's 1 - 1/ratio at P1 0 and 255, Q31 */
     int32_t c14;                  /* the ceiling, its top half at half scale (full scale 2^14) */
+    int32_t air;                  /* the air band's gain at full tone, log2 Q16: the shelf reaches `air_shelf` */
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
@@ -767,6 +773,14 @@ static COLD void constants(State *s)
     s->slope_lo = slope(TW(RATIO_LO));
     s->slope_hi = slope(TW(RATIO_HI));
     s->c14 = (int32_t)(opz_exp2_q16(DB10(TW(CEILING))) >> 2);
+    /* A one-pole low-pass passes m = k / (2 - k) at Nyquist, so its complement, the air band, never reaches 1: at
+     * Nyquist the shelf is m + r (1 - m) for a band gain r. Set r so that it is `air_shelf` there (Q16), at least
+     * 1/64: as a shelf with a zero at Nyquist would (within 0.2 dB over 12 kHz at the defaults). */
+    int32_t k = onepole(TW(AIR));
+    int32_t m = (int32_t)(((uint32_t)k * opz_div_one_by((uint32_t)(65536 - k))) >> 15);
+    int32_t want = (int32_t)opz_exp2_q16(DB10(TW(AIR_SHELF))) - m;
+    uint32_t r = opz_mul_u32_shr16((uint32_t)max32(want, 0), opz_div_one_by((uint32_t)(65536 - m))) << 1;
+    s->air = lg2(r > 1024 ? r : 1024) - 16 * 65536;
 }
 
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
@@ -875,7 +889,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t sl = s->slope_lo + opz_mul_q31(s->slope_hi - s->slope_lo, a);
     fract32 tone = a > 0x3fffffff ? ONE : a << 1;         /* the tone and width: full from 128 */
     int32_t low = opz_mul_q31(DB10(TW(LOW_SHELF)), tone);
-    int32_t air = opz_mul_q31(DB10(TW(AIR_SHELF)), tone);
+    int32_t air = opz_mul_q31(s->air, tone);
     int32_t side = opz_mul_q31(DB10(TW(WIDTH)), tone);
     int32_t z = a - 0x55555555;                           /* the hard zone, from 171: the clip's drive */
     fract32 hard = z <= 0 || xf0 != XF || xf1 != XF ? 0 : z > 0x2aaaaaaa ? ONE : z * 3;

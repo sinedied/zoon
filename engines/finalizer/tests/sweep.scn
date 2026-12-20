@@ -10,4 +10,4 @@ gain 1
 sweep p1 0 255 4 16
 sweep p1 255 0 20 28
 expect sound 0 32
-expect peak_below -0.9
+expect peak_below -0.15
