@@ -1,7 +1,7 @@
 {
   "name": "helix",
   "kind": "synth",
-  "summary": "A DNA synth: a sine under two strands of folded waves, grown from each OP-Z's own genome.",
+  "summary": "Double helix of folded waves, coded in your OP-Z's DNA. No other unit shares its tone, sweep, mutations or rhythm.",
   "memoryslot": 80,
   "engine_version": 6,
   "plug": {
