@@ -151,19 +151,29 @@ export class OzPlayer extends LitElement {
       .close:hover {
         background: color-mix(in srgb, var(--key-ink) 16%, transparent);
       }
+      /* "genome", its specimen in a pill (the hex in the data font, or "your OP-Z"), then its buttons: one baseline */
       .specimen {
         display: flex;
         align-items: baseline;
-        gap: var(--s1);
+        gap: var(--s2);
         font-size: var(--text-sm);
         white-space: nowrap;
         color: color-mix(in srgb, var(--key-ink) 62%, transparent);
       }
-      .specimen .btn {
-        align-self: center;
-        min-height: 24px;
-        padding: 0 var(--s1);
+      .specimen .pill {
+        padding: 1px 8px;
+        border-radius: var(--radius-round);
+        background: color-mix(in srgb, var(--key-ink) 16%, transparent);
+        color: var(--key-ink);
         font-size: var(--text-xs);
+      }
+      .specimen .pill.hex {
+        font-family: var(--font-data);
+      }
+      .specimen .btn {
+        min-height: 0;
+        padding: 2px var(--s1);
+        font-size: var(--text-sm);
         color: var(--key-ink);
         border-radius: 3px;
       }
@@ -318,8 +328,11 @@ export class OzPlayer extends LitElement {
 
   #specimen(sp: NonNullable<PlayerState["specimen"]>, canMine: boolean) {
     return html`<span class="specimen">
-      <span title=${sp.mine ? "the genome your OP-Z gets when you install it" : "a random genome: another OP-Z's sound"}
-        >${sp.mine ? "your OP-Z" : `specimen ${sp.label}`}</span
+      genome
+      <span
+        class="pill ${sp.mine ? "" : "hex"}"
+        title=${sp.mine ? "the genome your OP-Z gets when you install it" : "a random genome: another OP-Z's sound"}
+        >${sp.mine ? "your OP-Z" : sp.label}</span
       >
       <button class="btn quiet" title="play another random specimen" @click=${() => player.newSpecimen()}>
         another
