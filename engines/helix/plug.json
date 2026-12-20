@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "A DNA synth: a sine under two strands of folded waves, grown from each OP-Z's own genome.",
   "memoryslot": 80,
-  "engine_version": 5,
+  "engine_version": 6,
   "plug": {
     "id": 62923,
-    "version": 5,
+    "version": 6,
     "name": "helix",
     "trackmask": 240,
     "flags": 0,
@@ -38,6 +38,14 @@
       "max": 100,
       "unit": "%",
       "description": "strand B's detune against A's: 100 the other way, 0 B stays on the root, -100 B moves with A"
+    },
+    {
+      "name": "unison_width",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "description": "the strands' stereo spread at full unison (A left, B right), narrower as splice favours one"
     },
     {
       "name": "rhythm_folds",
@@ -91,7 +99,7 @@
     },
     {
       "name": "mut_cents",
-      "default": 30,
+      "default": 18,
       "min": 0,
       "max": 100,
       "unit": "cents",
