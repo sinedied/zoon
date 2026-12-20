@@ -144,7 +144,7 @@ describe("track pages", () => {
   });
 
   it("shows a FX track's timing on its track page", () => {
-    const record = { plugId: 34, stepCount: 16, timing: 5, stepLength: 1, quantize: 0, noteStyle: 0, noteLength: 64 };
+    const record = { plugId: 34, stepCount: 16, timing: 5, stepLength: 1, quantize: 0, reserved8: 0, noteLength: 64 };
     const fx = { track: 8, plug: describePlug(34, ctx), bytes: bytes(), record };
     const page = trackPages(fx).at(-1)!;
     expect(page.knobs[0]).toMatchObject({ label: "timing", display: "3/16", index: null });

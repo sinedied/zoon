@@ -129,7 +129,7 @@ describe("the lights player", () => {
       timing: 5,
       stepLength: 1,
       quantize: 0,
-      noteStyle: 0,
+      reserved8: 0,
       noteLength: 64,
     });
     const notes = (t: number, s: number) =>

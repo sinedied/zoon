@@ -60,7 +60,8 @@ export interface PatternTrackRecord {
   timing: number;
   stepLength: number;
   quantize: number;
-  noteStyle: number;
+  /** Byte +8: 0 in every project seen, OS 1.2.45 never reads it (dev/docs/content.md). The note style is sound byte 17. */
+  reserved8: number;
   noteLength: number;
 }
 
@@ -111,7 +112,7 @@ export function patternTrack(pattern: Uint8Array, track: number): PatternTrackRe
     timing: pattern[at + 5]!,
     stepLength: pattern[at + 6]!,
     quantize: pattern[at + 7]!,
-    noteStyle: pattern[at + 8]!,
+    reserved8: pattern[at + 8]!,
     noteLength: pattern[at + 9]!,
   };
 }
