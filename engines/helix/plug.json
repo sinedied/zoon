@@ -1,8 +1,8 @@
 {
   "name": "helix",
   "kind": "synth",
-  "summary": "A DNA synth: phase modulation through a formant throat, grown from each OP-Z's own genome.",
-  "memoryslot": 54,
+  "summary": "A DNA synth: a sine under two strands of folded waves, grown from each OP-Z's own genome.",
+  "memoryslot": 80,
   "engine_version": 1,
   "plug": {
     "id": 62923,
@@ -10,7 +10,7 @@
     "name": "helix",
     "trackmask": 240,
     "flags": 0,
-    "parameter_names": ["express", "mutate"]
+    "parameter_names": ["coil", "splice"]
   },
   "presets": "presets.json",
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],

@@ -2,4 +2,4 @@
 
 ![status: in development](https://img.shields.io/badge/status-in%20development-lightgrey)
 
-A DNA synth for the bass, lead, arp and chord tracks: phase modulation through a two-formant throat, grown from a genome only your OP-Z has. Every unit plays its own species, vowel, bloom and motion. P1 expresses it, P2 mutates it toward its sibling.
+A DNA synth for the bass, lead, arp and chord tracks: a sine under two strands of folded waves, grown from a genome only your OP-Z has. P1 coils the folds, P2 splices the odd strand with the even one, sustain shapes them (bend, mirror, wrap, crush) and release brings them to life (a sweep at each note, mutation, unison, the genome's own rhythm). Attack and decay set the envelope: decay below its middle plucks, above it holds.

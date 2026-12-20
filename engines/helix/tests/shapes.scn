@@ -1,0 +1,40 @@
+# helix: a held note in each part of the shape knob (sustain): bend, mirror, wrap, then the crush at 32, 16, 8, 4 and 2
+# levels, at low and high coil, on a low and a high note.
+tempo 120
+steps 64
+tail 0.5
+track lead
+preset 64 64 0 150 0 128 0 0 128 0 128 180 0 128 100 255 0 0
+note 0  C3 3 100
+param sustain 48 4
+note 4  C3 3 100
+param sustain 96 8
+note 8  C3 3 100
+param sustain 160 12
+note 12 C3 3 100
+param sustain 194 16
+note 16 C3 3 100
+param sustain 207 20
+note 20 C3 3 100
+param sustain 220 24
+note 24 C3 3 100
+param sustain 233 28
+note 28 C3 3 100
+param sustain 255 32
+note 32 C3 3 100
+param p1 255 36
+param sustain 0 36
+note 36 C5 3 100
+param sustain 96 40
+note 40 C5 3 100
+param sustain 160 44
+note 44 C5 3 100
+param sustain 220 48
+note 48 C5 3 100
+param p2 255 52
+note 52 C6 3 100
+param sustain 40 56
+note 56 C6 3 100
+expect sound 0 60
+expect idle 64
+expect peak_below -3

@@ -1,0 +1,38 @@
+# helix: the life knob (release) through its zones: excursion then mutation on repeated notes (the mutation from the
+# step and note while the sequencer plays), unison and rhythm on held notes, the rhythm on the sequencer's bar and,
+# once it stops, on its own clock, then mutation while stopped (each note drawn from where that clock is).
+tempo 120
+steps 80
+tail 1.0
+track lead
+preset 160 100 0 60 100 100 0 0 128 0 128 180 0 128 100 255 0 0
+note 0 C4 2 100
+note 2 C4 2 100
+note 4 E4 2 100
+param release 64 6
+note 6 G4 2 100
+param release 20 8
+note 8 C4 2 100
+note 10 C4 2 100
+note 12 C4 2 100
+note 14 C4 2 100
+param decay 200 16
+param release 170 16
+note 16 C3 8 100
+param release 191 24
+note 24 C3 7 100
+param release 240 32
+note 32 C3 14 100
+transport 48 stop
+param release 255 48
+note 50 C3 14 100
+param decay 60 66
+param release 0 66
+note 66 C4 2 100
+note 68 C4 2 100
+note 70 C4 2 100
+expect sound 0 15
+expect sound 16 46
+expect sound 50 63
+expect sound 66 72
+expect idle 80

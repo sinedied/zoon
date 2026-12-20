@@ -96,4 +96,4 @@ One row per reserved zoon engine identity, added by `opz new` in the same change
 | 56 | 10 KB | `fume` | 62921 | drum | scaffolded |
 | 57 | 10 KB | `nori` | 62920 | synth | scaffolded |
 | 55 | 10 KB | `finalizer` | 62922 | fx | scaffolded |
-| 54 | 10 KB | `helix` | 62923 | synth | scaffolded |
+| 80 | 5 KB | `helix` | 62923 | synth | scaffolded |

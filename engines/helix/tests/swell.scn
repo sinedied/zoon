@@ -1,0 +1,18 @@
+# helix: a fixed specimen, frozen by its golden: the deepest swell (each note starts with fewer folds and opens), a
+# quarter-note rhythm of held steps on both strands. Held notes swelling across the range, then the rhythm on the
+# sequencer's bar, the even strand (P2) up.
+genome 5a70733fc0a47ebfe4085dd2719fc9cee310423e8caf1928d594f7a6fea537c1
+tempo 120
+steps 32
+tail 1.0
+track lead
+preset 180 30 0 180 20 64 0 0 128 0 128 180 0 128 100 255 0 0
+note 0  C2 3 100
+note 4  C3 3 100
+note 8  C5 3 100
+param release 250 12
+param p2 200 12
+note 12 C3 19 100
+expect sound 0 31
+expect idle 40
+expect voice_peak_below -6

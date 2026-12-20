@@ -1,0 +1,18 @@
+# helix: a fixed specimen, frozen by its golden: a sixteenth-triplet rhythm of held steps on both strands, unison. A
+# chord in the rhythm zone through the wrap and crush, then the sequencer stopped: the rhythm on its own clock.
+genome f2fc95416fd69799610d231b1b123db7a48e702b6b13c0ce535939846c28fb4b
+tempo 120
+steps 32
+tail 1.0
+track chord
+preset 140 128 0 150 170 230 0 0 128 0 128 180 0 128 100 255 0 0
+note 0  C3 15 100
+note 0  G3 15 100
+note 0  Eb4 15 100
+param sustain 215 8
+transport 16 stop
+note 18 C3 12 100
+note 18 Bb3 12 100
+expect sound 0 30
+expect idle 36
+expect peak_below -3
