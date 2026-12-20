@@ -41,6 +41,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `nori` | synth | experimental | |
 | `shon` | synth | experimental | |
 | `finalizer` | master fx | in development | |
+| `helix` | synth | in development | |
 
 ## Folder layout
 
