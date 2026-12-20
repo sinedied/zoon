@@ -16,7 +16,17 @@
   "doc": {
     "type": "genetically unique",
     "p1": { "text": "Fold amount, along your unit's own curve." },
-    "p2": { "text": "Mix of the two strands, hollow to an octave up." }
+    "p2": { "text": "Mix of the two strands, hollow to an octave up." },
+    "knobs": {
+      "attack": {
+        "text": "Attack time, then sweeps the folds with an instant attack, bright or swelling.",
+        "zones": [{ "to": 127, "name": "attack" }, { "to": 255, "name": "sweep" }]
+      },
+      "decay": {
+        "text": "First half changes decay, and no sustain. Second half changes release with sustain.",
+        "zones": [{ "to": 127, "name": "pluck" }, { "to": 255, "name": "hold" }]
+      }
+    }
   },
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
   "tweaks": [
