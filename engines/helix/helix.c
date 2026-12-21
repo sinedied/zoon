@@ -15,7 +15,8 @@
  *   0       strand A's folds at P1 0, 0.5..1.2
  *   1..4    their rises to P1 64, 128, 192 and 255, 0.6..3.4 each (2.9..14.8 folds at 255)
  *   5..9    strand B's folds at the same five points, 0.4..6 each, in any order
- *   10      the bend each strand reaches in the shape knob's first zone, A (low nibble) and B, +-0.4..1 (+ rounder)
+ *   10      the bend each strand reaches in the shape knob's first zone, A (low nibble) and B: 0..6 rounder by 0.4..0.91,
+ *           8..14 pinched by as much, 7 pinched and 15 rounder by 1
  *   11      the splice's curve: the balance at P2's middle, 0.2..0.8 of the way to strand B
  *   12      the sweep: its time (low nibble, 12 ms..2.2 s) and its depth (high nibble: bright, 2..7.6 folds added at a
  *           note's start, or a swell, the folds scaled down by 0.35..0.99 and opening)
@@ -675,6 +676,8 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     sh[2] = 16384;
     sh[4] = -1;
     if (zone == 0) {
+        /* 7 and 15 reach 32770, past Q15: M's 16 bits wrap it to the other side's full bend (gene 10). The genome's
+         * mapping, kept */
         int32_t n10 = g[10] & 15, bd = 13107 + (n10 & 7) * 2809;
         sh[0] = M(n10 & 8 ? -bd : bd, z);
         n10 = g[10] >> 4;
