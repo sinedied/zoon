@@ -43,6 +43,15 @@
  * memory) has a CSYNC before the OS runs again (rule 12): leave()'s at render's end, initModule's own (v14, the same
  * bits). `opz crashcheck --trace`: no error in any play mode, Attack's upper half or the dynamics.
  *
+ * Its warnings stay (v14). 19 to 25 by mode are wrong-path loads after a return of the shared helpers (mulq, mulsat,
+ * exp2q): another call site's load of a state field through P3-P5 while the caller holds data there (the tuning, an
+ * envelope level, a phase). 16 of 19 need the predictor to hold an older target, and no load to the last target reaches
+ * a window that hangs the chip. GCC keeps that data in P3-P5 in 10 functions, past the 4 callee-saved data registers.
+ * Moving it in the source moves other data there (one try gave an error), and making P3-P5 call-clobbered costs 888
+ * bytes (68 free): the sound functions compiled for size to pay for it reach 195-209 cycles a sample (limit 188). The
+ * snare's two L-register notes: its asm reads the sine through a circular I1 and sets L1 to 0 again before it ends
+ * (rule 5). A linear read, the same bits, costs 28 bytes and 7 cycles a sample on the snare.
+ *
  * The gate and loop play modes and the octave presses -1 .. +2 work on an OP-Z (proven 2026-12-07). The bytes each
  * mode reaches the engine with (0, 64, 128, 192 in the simulator and the lab) and whether a drum engine gets the
  * note-off or only the gate byte come from reading the OS's code (not recorded on a unit). Engines don't see the
