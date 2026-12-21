@@ -1,0 +1,16 @@
+# final: a second of silence, then loud chords at P1 128: the leveler holds at unity until the chords come, then
+# learns them at once (no gain built up from the silence).
+source engines/supasaw
+tempo 120
+steps 32
+tail 0.2
+track lead
+note 8 C3 24 100
+note 8 G3 24 100
+note 8 E4 24 100
+track master
+preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
+param p1 128
+expect silence 0 7
+expect sound 9 32
+expect peak_below -0.15 9 32

@@ -14,7 +14,8 @@
  * the OS (~93 ms). The ceiling holds at the bounce tap: the OS's master level after it raises the output (x1.75 at
  * 128) into its own clip, so the mixer's master level is best at 0 with this engine.
  *
- * Signal path, per frame, in mid and side (M = (L + R) / 2, S = (L - R) / 2):
+ * Signal path, per frame, in mid and side (M = (L + R) / 2, S = (L - R) / 2, at half scale so that no band's
+ * difference saturates):
  *   M: low = two one-poles at the crossover (12 dB/oct), rest = M - low, mid = a one-pole of rest at the air edge,
  *      air = rest - mid (low + mid + air = M exactly: equal gains give the input back, 0 dB and 0 degrees at every
  *      frequency, the shelves are minimum phase, under 7 degrees at the defaults). S: its one-pole at the crossover
@@ -29,10 +30,11 @@
  * ~400 ms (every other block, on two blocks' energies). The loud parts' loudness is learned from it, up over
  * `lev_time`, down only at `lev_fall` dB a second, and not at all under `gate` or `gate_rel` under what it learned:
  * silence, tails and breakdowns teach it nothing, so a breakdown stays a breakdown. Its gain moves toward the target
- * at most `lev_rate` dB a second up, twice that down (for the first second after a start 8 times, the learning both
- * ways at once), within -`lev_down` .. +`lev_up`, and no further than the limiting P1 allows (`budget_lo` ..
- * `budget_hi`) on the input's peak (held, 3 dB a second down). P1's target moves at once: the leveler learns the mix,
- * P1 says where to put it.
+ * at most `lev_rate` dB a second up, twice that down (for the first second it learns 8 times, the learning both ways
+ * at once), within -`lev_down` .. +`lev_up`, and no further than the limiting P1 allows (`budget_lo` .. `budget_hi`)
+ * on the input's peak (held, 3 dB a second down). From a start it holds at unity until the mix first passes the gate,
+ * takes that loudness at once and learns at the detector's pace for 16 steps: silence before the music builds no gain
+ * up. P1's target moves at once: the leveler learns the mix, P1 says where to put it.
  *
  * Compressor: each band's energy over ~5 ms (every other block), its level followed by two envelopes, one with
  * `glue_attack` and `glue_release`, one 8 times slower to rise and releasing over `glue_slow`. The larger wins, so a
@@ -45,11 +47,13 @@
  * toward 1 by `lim_release`, by `lim_slow` while it keeps limiting). The gain between knots is linear and both ends
  * are under the limit of the 16 frames between them: no output peak passes it. Threshold: the ceiling (less 0.05 dB),
  * up to `clip_drive` over it in the hard zone, where a soft clip, untouched under 2C - T, a parabola reaching the
- * ceiling C flat at the threshold T, rounds them under the ceiling.
+ * ceiling C flat at the threshold T, rounds them under the ceiling. The clip shapes the waiting block with the
+ * threshold it was limited at (the last block's), so P1 leaving the hard zone never lets a peak through.
  *
  * Bypass: P1 0 returns before touching the mix once the crossfade is done. Out of it the first block primes the
  * look-ahead (the mix passes as it is), then 8 blocks crossfade the mix into the processed one (1.45 ms late) along a
- * smoothstep. Back to P1 0, 8 blocks crossfade out and the next block starts over.
+ * smoothstep. Back to P1 0, 8 blocks crossfade out (after the waiting block's clip, if any) and the next block starts
+ * over. The blend is worked out in the accumulators, exact for any two values (no wrap when they are far apart).
  *
  * Measured on version 2's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -17.5 LUFS,
  * peaks -4.5 dBFS, a breakdown 5.3 dB quieter): P1 40 -16.2 LUFS (crest 14.2 -> 14.0 dB), 128 -12.8 (13.6), 200 -10.6
@@ -143,6 +147,7 @@ typedef struct State {
     uint16_t lt[NSUB];            /* the waiting block's limits, Q15 */
     int32_t knot;                 /* the limiter's gain where the last block ended, Q31 */
     int32_t hold;                 /* knots it still holds */
+    int32_t clip_l;               /* the waiting block's clip end (its threshold, as c14), 0 for no clip */
     int32_t avg;                  /* its reduction averaged over ~0.5 s, Q31 */
     int16_t settle;               /* blocks of fast levelling left */
     uint8_t xf;                   /* the crossfade from the bypass, 0 .. XF blocks */
@@ -181,7 +186,7 @@ typedef struct Apply {
     int32_t d[4];                 /* +24 */
 } Apply;
 
-/* Detection: a half's energies (low, and mid + air + side: the top halves squared over its even frames, / 32, added
+/* Detection: a half's energies (low, and mid + air + side: the top halves squared over its even frames, / 8, added
  * in) and its two output peaks (Q15 at 1/16, rounded up). */
 typedef struct Detect {
     const fract32 *x;             /* +0 */
@@ -234,7 +239,7 @@ static void split_c(const Split *sp)
     fract32 *bd = sp->band;
     fract32 a = sp->f[0], b = sp->f[1], h = sp->f[2], q = sp->f[3];
     for (int n = 0; n < HALF; n++, x += 2) {
-        fract32 l = x[0] >> 1, r = x[1] >> 1;
+        fract32 l = x[0] >> 2, r = x[1] >> 2;
         fract32 mid = l + r, side = l - r;
         a += mul_c15(kx, opz_sub_q31(mid, a));
         b += mul_c15(kx, opz_sub_q31(a, b));
@@ -252,10 +257,10 @@ static void split_c(const Split *sp)
     sp->f[3] = q;
 }
 
-/* g x b at 1/16 (g Q27) as the asm's accumulators make it: A0 the high halves' product (fractional: doubled), A1 both
- * cross products (mixed: the signed high half by the unsigned low one), its sum shifted down by 15 into A0. Only the
- * two low halves' product is left out (under 2^-31). A gain moving by less than its high half's step moves the sound
- * smoothly: no 1/2048 steps as the leveler eases. */
+/* g x b at 1/32 (g Q27, b at half scale) as the asm's accumulators make it: A0 the high halves' product (fractional:
+ * doubled), A1 both cross products (mixed: the signed high half by the unsigned low one), its sum shifted down by 15
+ * into A0. Only the two low halves' product is left out (under 2^-31). A gain moving by less than its high half's step
+ * moves the sound smoothly: no 1/2048 steps as the leveler eases. */
 static inline int64_t hh(int32_t g, fract32 b) { return 2 * (int64_t)(g >> 16) * (b >> 16); }
 static inline int64_t hl(int32_t g, fract32 b)
 {
@@ -272,8 +277,8 @@ static void apply_c(Apply *ap)
         int64_t l0 = hl(ap->g[0], lo) + hl(ap->g[1], mi) + hl(ap->g[2], ai);
         fract32 mo = opz_sat32(h0 + (l0 >> 15));
         fract32 so = opz_sat32(hh(ap->g[3], si) + (hl(ap->g[3], si) >> 15));
-        x[0] = opz_add_q31(mo, so);
-        x[1] = opz_sub_q31(mo, so);
+        x[0] = opz_shl_q31(opz_add_q31(mo, so), 1);
+        x[1] = opz_shl_q31(opz_sub_q31(mo, so), 1);
         if (n & 1)
             for (int i = 0; i < 4; i++) ap->g[i] = (int32_t)((uint32_t)ap->g[i] + (uint32_t)ap->d[i]);
     }
@@ -288,8 +293,8 @@ static void detect_c(Detect *dt)
         a0 += lo * lo;
         a1 += mi * mi + ai * ai + si * si;
     }
-    dt->e[0] += (uint32_t)(a0 >> 5);
-    dt->e[1] += (uint32_t)(a1 >> 5);
+    dt->e[0] += (uint32_t)(a0 >> 3);
+    dt->e[1] += (uint32_t)(a1 >> 3);
     for (int j = 0; j < HALF / SUB; j++) {
         int32_t pk = 0;
         for (int n = 0; n < SUB; n++, x += 2) pk = max32(pk, max32(abs16(x[0]), abs16(x[1])));
@@ -334,8 +339,8 @@ static inline __attribute__((always_inline)) void out_c(const Out *o, const int 
             if (fade) {
                 w += o->dw;
                 int32_t w16 = w >> 16;
-                vl = opz_add_q31(dry[0], mul_c15(w16, opz_sub_q31(vl, dry[0])));
-                vr = opz_add_q31(dry[1], mul_c15(w16, opz_sub_q31(vr, dry[1])));
+                vl = (fract32)(dry[0] + (((int64_t)vl - dry[0]) * w16 >> 15));
+                vr = (fract32)(dry[1] + (((int64_t)vr - dry[1]) * w16 >> 15));
             }
             x[0] = vl;
             x[1] = vr;
@@ -371,13 +376,14 @@ _Static_assert(__builtin_offsetof(Out, kn) == 8 && __builtin_offsetof(Out, t) ==
     ".section .text." #NAME ",\"ax\",@progbits\n\t.align 4\n\t.type _" #NAME ", STT_FUNC\n_" #NAME ":\n"
 #define FIN_END(NAME)  "\t.size _" #NAME ", . - _" #NAME "\n\t.text\n"
 
-/* Pass 1a, one frame: 28 instructions. R0 left then the mid, R1 right then the side, R2 a, R3 b (low), R4 h (mid),
- * R5 q, R6 the coefficients (crossover's top, air's bottom), R7 each step's difference and product. The bands stored
- * as they come (low, mid, air, side). Load this frame at the top, never the next one past the half. */
+/* Pass 1a, one frame: 28 instructions. R0 left (at 1/4) then the mid, R1 right then the side (M and S at half scale:
+ * a band's difference never saturates), R2 a, R3 b (low), R4 h (mid), R5 q, R6 the coefficients (crossover's top,
+ * air's bottom), R7 each step's difference and product. The bands stored as they come (low, mid, air, side). Load
+ * this frame at the top, never the next one past the half. */
 #define FIN_SPLIT_FRAME                                                                                               \
     "\tR0 = [I0 ++];\n"                                                                                              \
-    "\tR0 = R0 >>> 1 || R1 = [I0 ++] || NOP;\n"                                                                      \
-    "\tR1 >>>= 1;\n"                                                                                                  \
+    "\tR0 = R0 >>> 2 || R1 = [I0 ++] || NOP;\n"                                                                      \
+    "\tR1 >>>= 2;\n"                                                                                                  \
     "\tR0 = R0 + R1, R1 = R0 - R1;\n"                                                                                 \
     "\tR7 = R0 - R2 (S);\n"                                                                                           \
     "\tA1 = R6.H * R7.L (M), A0 = R6.H * R7.H;\n"                                                                    \
@@ -418,10 +424,10 @@ __asm__(FIN_FUNC(fin_split)
         FIN_POP
         FIN_END(fin_split));
 
-/* Pass 1b, two frames (A, B) at one set of gains: 33 instructions. R4-R7 the gains (low, mid, air, side), R0-R3 a
- * frame's bands, then mid and side sums, then the steps (I2 walks the four, the last load stepping back to the
- * first). Each band: A0 its gain's high half by its high half, A1 the two cross products (mixed). A's bands load as
- * the products start, B's as A's outputs store. */
+/* Pass 1b, two frames (A, B) at one set of gains: 36 instructions. R4-R7 the gains (low, mid, air, side), R0-R3 a
+ * frame's bands, then mid and side sums (left and right doubled back to 1/16), then the steps (I2 walks the four, the
+ * last load stepping back to the first). Each band: A0 its gain's high half by its high half, A1 the two cross products
+ * (mixed). A's bands load as the products start, B's as A's outputs store. */
 #define FIN_APPLY_PAIR                                                                                                \
     "\tR0 = [I0 ++];\n"                                                                                              \
     "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H || R1 = [I0 ++] || NOP;\n"                                             \
@@ -436,7 +442,9 @@ __asm__(FIN_FUNC(fin_split)
     "\tA1 += R3.H * R7.L (M);\n"                                                                                      \
     "\tA1 = A1 >>> 15;\n"                                                                                             \
     "\tR1 = (A0 += A1);\n"                                                                                            \
-    "\tR2 = R0 + R1, R3 = R0 - R1 (S) || R0 = [I0 ++] || NOP;\n"                                                     \
+    "\tR2 = R0 + R1, R3 = R0 - R1 (S) || R0 = [I0 ++] || NOP;\n"                                                      \
+    "\tR2 = R2 << 1 (S);\n"                                                                                           \
+    "\tR3 = R3 << 1 (S);\n"                                                                                           \
     "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H || [I1 ++] = R2 || R1 = [I0 ++];\n"                                    \
     "\tA1 += R0.H * R4.L (M) || [I1 ++] = R3 || R2 = [I0 ++];\n"                                                      \
     "\tA1 += R5.H * R1.L (M), A0 += R5.H * R1.H || R3 = [I0 ++] || NOP;\n"                                           \
@@ -454,7 +462,8 @@ __asm__(FIN_FUNC(fin_split)
     "\tR7 = R7 + R1;\n"                                                                                               \
     "\tR1 = (A0 += A1);\n"                                                                                            \
     "\tR2 = R0 + R1, R3 = R0 - R1 (S);\n"                                                                             \
-    "\t[I1 ++] = R2;\n"                                                                                               \
+    "\tR2 = R2 << 1 (S);\n"                                                                                           \
+    "\tR3 = R3 << 1 (S) || [I1 ++] = R2 || NOP;\n"                                                                    \
     "2:\t[I1 ++] = R3;\n"
 __asm__(FIN_FUNC(fin_apply)
         FIN_PUSH
@@ -505,7 +514,7 @@ __asm__(FIN_FUNC(fin_detect)
         "1:\n" FIN_DETECT_PAIR
         FIN_DETECT_PEAK
         "4:\t[P1 ++] = R7;\n"
-        "\tA0 = A0 >>> 5;\n\tA1 = A1 >>> 5;\n"
+        "\tA0 = A0 >>> 3;\n\tA1 = A1 >>> 3;\n"
         "\tR0 = A0.W;\n\tR1 = A1.W;\n"
         "\tR2 = [P0 + 8];\n\tR0 = R0 + R2;\n\t[P0 + 8] = R0;\n"
         "\tR2 = [P0 + 12];\n\tR1 = R1 + R2;\n\t[P0 + 12] = R1;\n"
@@ -597,23 +606,26 @@ __asm__(FIN_FUNC(fin_out_clip)
         FIN_POP
         FIN_END(fin_out_clip));
 
-/* Fade, one frame: 21 instructions. As plain, then toward the dry mix kept in the pool (P2): R4 the weight, R5 its
- * step, R6 the gain's step. */
+/* Fade, one frame: 23 instructions. As plain, then toward the dry mix kept in the pool (P2): R4 the weight, R5 its
+ * step, R6 the gain's step. dry + w (wet - dry) in the accumulators, its low word kept: the sum lies between dry and
+ * wet, so the 32-bit wrap of a far-apart pair comes back exact. */
 #define FIN_FADE                                                                                                      \
     FIN_LIMIT(" || R2 = [P2 ++] || NOP", " || R3 = [P2 ++] || NOP")                                                   \
     "\tR0 = R0 << 4 (S);\n"                                                                                           \
     "\tR1 = R1 << 4 (S);\n"                                                                                           \
     "\tR4 = R4 + R5;\n"                                                                                               \
-    "\tR0 = R0 - R2 (S);\n"                                                                                           \
-    "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H;\n"                                                                    \
+    "\tA1 = R4.H * R0.L (M), A0 = R4.H * R0.H;\n"                                                                     \
+    "\tA1 -= R4.H * R2.L (M), A0 -= R4.H * R2.H;\n"                                                                   \
     "\tA1 = A1 >>> 15;\n"                                                                                             \
-    "\tR0 = (A0 += A1);\n"                                                                                            \
-    "\tR0 = R0 + R2 (S);\n"                                                                                           \
-    "\tR1 = R1 - R3 (S);\n"                                                                                           \
-    "\tA1 = R4.H * R1.L (M), A0 = R4.H * R1.H;\n"                                                                    \
+    "\tA0 += A1;\n"                                                                                                   \
+    "\tR0 = A0.W;\n"                                                                                                  \
+    "\tR0 = R0 + R2 (NS);\n"                                                                                          \
+    "\tA1 = R4.H * R1.L (M), A0 = R4.H * R1.H;\n"                                                                     \
+    "\tA1 -= R4.H * R3.L (M), A0 -= R4.H * R3.H;\n"                                                                   \
     "\tA1 = A1 >>> 15;\n"                                                                                             \
-    "\tR1 = (A0 += A1);\n"                                                                                            \
-    "\tR1 = R1 + R3 (S) || [I3 ++] = R0 || NOP;\n"                                                                    \
+    "\tA0 += A1;\n"                                                                                                   \
+    "\tR1 = A0.W;\n"                                                                                                  \
+    "\tR1 = R1 + R3 (NS) || [I3 ++] = R0 || NOP;\n"                                                                    \
     "2:\tR7 = R7 + R6 (NS) || [I3 ++] = R1 || NOP;\n"
 __asm__(FIN_FUNC(fin_out_fade)
         FIN_PUSH
@@ -754,11 +766,10 @@ void onNoteOff(int note, void *state)
 }
 
 /* From the bypass: filters, detectors and the limiter start over, the leveler at unity. Rare: out of line. */
-static COLD void start(State *s, int32_t target)
+static COLD void start(State *s)
 {
     for (int i = 0; i < 4; i++) s->f[i] = 0;
     s->lm = s->ls = s->lev = 0;
-    s->lauto = -target;
     s->pk = LOG_MIN;
     s->det[0] = s->det[1] = 0;
     s->fast[0] = s->fast[1] = s->slow[0] = s->slow[1] = LOG_MIN;
@@ -768,7 +779,7 @@ static COLD void start(State *s, int32_t target)
     s->avg = 0;
     s->settle = SETTLE;
     s->xf = 0;
-    s->valid = 0;
+    s->odd = s->valid = 0;
 }
 
 /* The compressor's reduction (log2 Q16, >= 0) for a level `over` its threshold: (1 - 1/ratio) of it above, a
@@ -824,6 +835,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 #endif
     int fresh = s->fresh;
     int xf0 = fresh ? 0 : s->xf, xf1 = fresh ? 0 : a > 0 ? min32(xf0 + 1, XF) : xf0 - 1;
+    if (!a && s->clip_l) xf1 = xf0;                       /* the waiting block's clip first, then the fade */
     int fade = xf0 != XF || xf1 != XF;
 
     /* ---- per block: what P1 sets ---- */
@@ -837,10 +849,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     fract32 hard = fade ? 0 : max32(z, 0) * 3;           /* z at most 0x2aaaaaaa */
     int32_t ceil = DB10(TW(CEILING)), th = ceil + opz_mul_q31(DB10(TW(CLIP_DRIVE)), hard);
     int32_t budget = DB(TW(BUDGET_LO)) + opz_mul_q31(DB(TW(BUDGET_HI) - TW(BUDGET_LO)), a);
-    if (fresh) start(s, target);
+    if (fresh) start(s);
 
     /* ---- the leveler's gain and the compressor's reductions, from what the last block measured ---- */
     int32_t lev = 0, cl = 0, cu = 0;
+    if (!(s->valid & 2)) s->lauto = -target;              /* unity until the leveler has learned the mix */
     if (s->valid & 1) {
         lev = max32(min32(s->lauto + target, DB(TW(LEV_UP))), -DB(TW(LEV_DOWN)));
         lev = min32(lev, th + budget - s->pk);            /* no further than the limiting P1 allows */
@@ -909,19 +922,21 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         s->valid |= 4;
         /* loudness: the low band at x0.7 (as the K curve roughly weighs it), / 4 */
         int32_t ek = (int32_t)((opz_mul_u32_shr16(e0, 45875) >> 2) + (e1 >> 2));
-        s->lm = lfirst ? ek : s->lm + opz_mul_q31(ek - s->lm, s->a_lm);
-        int32_t lm = elevel(s->lm);
+        /* the measure itself until it has learned, then at the detector's pace for 16 steps, then over ~400 ms */
         int learned = s->valid & 2;
+        int32_t a_lm = s->settle > SETTLE - 16 ? s->a_det : s->a_lm;
+        s->lm = learned ? s->lm + opz_mul_q31(ek - s->lm, a_lm) : ek;
+        int32_t lm = elevel(s->lm);
         if (lm >= DB(TW(GATE)) && (!learned || lm >= s->ls - DB(TW(GATE_REL)))) {
             /* the loud parts' loudness: up over `lev_time`, down at `lev_fall` (both at once the first second) */
-            int32_t ls = s->ls + opz_mul_q31(lm - s->ls, s->settle ? s->a_lm : s->a_ls);
+            int32_t ls = s->ls + opz_mul_q31(lm - s->ls, s->settle ? a_lm : s->a_ls);
             if (lm < s->ls && !s->settle) ls = max32(lm, s->ls - RATE(TW(LEV_FALL)));
             s->ls = learned ? ls : lm;
             s->valid |= 2;
             int32_t up = RATE(TW(LEV_RATE)) << (s->settle ? 3 : 0), dl = -s->ls - s->lauto;
             s->lauto += max32(min32(dl, up), -2 * up);
         }
-        if (s->settle) s->settle--;
+        if (s->settle && (s->valid & 2)) s->settle--;  /* from the first step it learns */
         /* the input's peak for the leveler: the output's less the leveler's gain, held */
         int32_t pin = lg2((uint32_t)tp) - 11 * 65536 - lev;
         s->pk = lfirst ? pin : max32(pin, s->pk - PK_FALL);
@@ -965,9 +980,11 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     int32_t least = min32(min32(o.kn[1], o.kn[2]), min32(o.kn[3], o.kn[4]));
     s->avg += opz_mul_q31((ONE - least) - s->avg, s->a_avg);
 
-    /* ---- the soft clip: from 2C - T up, flat at the ceiling C at the threshold T (top halves at half scale) ---- */
-    int32_t l14 = (int32_t)(exp_gain(th) >> 2), dc = l14 - s->c14;
-    int clip = hard > 0 && dc > 0;
+    /* ---- the soft clip of the waiting block, limited at last block's threshold: from 2C - T up, flat at the
+     * ceiling C at the threshold T (top halves at half scale) ---- */
+    int32_t l14 = s->clip_l, dc = l14 - s->c14;
+    s->clip_l = hard ? (int32_t)(exp_gain(th) >> 2) : 0;
+    int clip = dc > 0;
     if (clip) {
         int sh = opz_norm32(dc) - 17;                     /* 2 dc << sh in [2^14, 2^15) */
         int32_t t = 2 * s->c14 - l14;
@@ -976,7 +993,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         o.sh = sh;
         uint32_t d = (uint32_t)(dc << sh), i = (d >> 8) - 32, f = d & 255;   /* 2^31 / d from k_recip */
         uint32_t r = k_recip[i] - (((k_recip[i] - k_recip[i + 1]) * f) >> 8);
-        o.k = (int32_t)(r >> (3 + sh)) << 16 | sh;
+        o.k = min32((int32_t)(r >> (3 + sh)), 32767) << 16 | sh;   /* 32768 at dc = 8192 */
     }
     s->xf = (uint8_t)xf1;
     s->fresh = 0;

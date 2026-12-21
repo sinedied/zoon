@@ -4,11 +4,11 @@
   "master": true,
   "summary": "Last stop before release, from gentle polish to radio loud.",
   "memoryslot": 76,
-  "engine_version": 2,
+  "engine_version": 3,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
   "plug": {
     "id": 62922,
-    "version": 2,
+    "version": 3,
     "name": "final",
     "trackmask": 2048,
     "flags": 0,
