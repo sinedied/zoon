@@ -1,5 +1,8 @@
 // Lists an engine's hardware loops whose instructions store to memory beside another memory access (the pattern that
 // froze the OP-Z with buffer v6–v14 when the store goes to external memory: the pool, statics, per-voice memory).
+// It reads the listing only: a store alone in its instruction, or through a pointer loaded from memory, isn't listed,
+// yet a loop storing to external memory with no CSYNC after it can hang the OP-Z too (helix v7, dev/docs/engines.md
+// rule 12): `npm run opz -- crashcheck <dir> --trace` checks every loop's stores at the addresses they write.
 // Usage: node loops.ts <name|engines/name|dir|file.elf>... (a folder uses <dir>/build/<name>.elf).
 // Each hit names its function, the loop, the instruction (LB: the loop's last) and the stored-to register: confirm
 // in the source whether that register points into external memory (fix it) or L1 (in, out, the stack: fine).
