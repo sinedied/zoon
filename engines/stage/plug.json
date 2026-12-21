@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Whole mix stereo widener that stays identical in mono.",
   "memoryslot": 84,
-  "engine_version": 5,
+  "engine_version": 6,
   "plug": {
     "id": 62918,
-    "version": 5,
+    "version": 6,
     "name": "stage",
     "trackmask": 2048,
     "flags": 0,

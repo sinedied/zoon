@@ -20,7 +20,7 @@
  * 3. the side signal added to the mix at the gains P1 sets, ramping across the block, limited so that neither channel
  *    saturates. A block where P1 crosses its half runs in two pieces, one on each side.
  *
- * CPU (`opz cycles`, measured on version 5's code): 98 cycles per sample steady, 108 at the worst block (a full-scale
+ * CPU (`opz cycles`, measured on version 6's code): 98 cycles per sample steady, 108 at the worst block (a full-scale
  * input and every tweak value included), 1.1 at P1 0: under TE's chorus's 116. Per block 256 reads and 256 writes to
  * its 8 KB of lines in the pool, about 33 distinct 32-byte lines at Size 35 %, the default (the chorus makes 576
  * accesses to about 45). Its products are 16 x 16 less the low halves', within a unit of the full product: at most
@@ -336,6 +336,17 @@ __asm__(".section .text.stage_mix,\"ax\",@progbits\n"
 #define MIX mix_c
 #endif
 
+/* After the loops that store to the pool (the stale lines' clear and the allpass filters' line writes, in external
+ * memory) and before returning to the OS: CSYNC. A BF707 core can hang when an interrupt returns into a hardware loop
+ * storing to external memory, a CSYNC after it cures that, a NOP doesn't (dev/docs/engines.md rule 12). The same bits.
+ */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
+
 /* Frames i0 .. i0 + n - 1 of P1's ramp, all on one side of the knee: P1 at frame i is a + (i - i0 + 1) step. Below
  * it the side's gain follows P1; above, Space's does. */
 static void segment(Mix *m, fract32 *x, const fract32 *side, const fract32 *v, int i0, int n, fract32 a, fract32 step,
@@ -423,6 +434,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     m.v0 = v;
     segment(&m, x, side, v, 0, n, amount, step, widen, space);
     segment(&m, x, side, v, n, OPZ_BLOCK_FRAMES - n, amount + n * step, step, widen, space);
+    drain();
 }
 
 OPZ_EXPORTS_FX();
