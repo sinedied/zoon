@@ -462,6 +462,12 @@ static const void *f_init_module, *f_init, *f_note_on, *f_note_off, *f_render;
 #define STACK_WORDS 2048                /* 8 KB per entry point */
 #define STACK_PAINT 0x5ca1ab1eu
 #define SCRATCH_PAINT 0x3c3c5a5au
+#ifndef ENGINE_ON_TAPE
+#define ENGINE_ON_TAPE 0                /* the plug is offered on the tape track (trackmask bit 10) */
+#endif
+/* TE's tape keeps its place in the step at state offset 0x18 and reads it after a plug switch, before writing it:
+ * a tape effect leaves that word 0 (dev/docs/known-bugs.md, KB-8). */
+#define TAPE_STEP_WORD (0x18 / 4)
 
 static uint32_t s_state[MAX_VOICES + 1][STATE_WORDS + GUARD_WORDS];
 static struct { Env e; uint32_t guard[GUARD_WORDS]; } s_env[MAX_VOICES + 1];
@@ -482,7 +488,7 @@ static int s_master;                    /* the case runs on master (track 11): r
 
 enum { E_MODULE, E_INIT, E_ON, E_OFF, E_RENDER, E_COUNT, E_CASE = E_COUNT };
 enum { F_LREG = 1, F_LC, F_CALLEE, F_SP, F_STATE, F_OUT, F_ENV, F_PARAMS, F_INPUT, F_FXMEM, F_CODE, F_TAIL, F_STACK,
-       F_SCRATCH, F_NOTE_ON_CALL, F_IN_GUARD };
+       F_SCRATCH, F_NOTE_ON_CALL, F_IN_GUARD, F_TAPE_STEP };
 
 typedef struct CallRegs { uint32_t ret, l[4], lc[2], saved[8], sp; } CallRegs;
 extern CallRegs bench_regs;
@@ -549,6 +555,8 @@ static void check_after(int e, int voice, int fx_render)
         finding(F_ENV, e, (uint32_t)voice, (uint32_t)(sizeof(Env) + 4 * i));
         paint(s_env[voice].guard, GUARD_WORDS, PAINT);
     }
+    if (ENGINE_IS_FX && ENGINE_ON_TAPE && voice >= 0 && s_state[voice][TAPE_STEP_WORD])
+        finding(F_TAPE_STEP, e, s_state[voice][TAPE_STEP_WORD], 0);
     if ((i = first_changed(s_outb.pre, GUARD_WORDS, PAINT)) >= 0) finding(F_OUT, e, 0, (uint32_t)i);
     if ((i = first_changed(s_outb.post, GUARD_WORDS, PAINT)) >= 0) finding(F_OUT, e, 1, (uint32_t)i);
     if ((i = first_changed(s_inb.pre, GUARD_WORDS, PAINT)) >= 0) {
