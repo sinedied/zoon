@@ -26,7 +26,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `gater` | tape fx | released | 31 steady (20 resting closed), worst block 70 (P1 and P2 at random, the keys changing); the fastest tremolo at 400 BPM 96, worst block 105 |
 | `orbit` | tape fx | released | 78–162 steady by key (off 17), 181 with feedback (the 4-stage phasers), worst block 185 (the drifting phaser 4) |
 | `ph3` | synth | released | 126–151 per voice by model, worst block 178 |
-| `bonze` | synth | released | 125–147 per voice by mode, 169 with the LFO on pitch, worst block 238 (aura and ascend swept every block; budget exception in bonze.c) |
+| `bonze` | synth | released | 125–146 per voice by mode, 167 with the LFO on pitch, worst block 237 (aura and ascend swept every block; budget exception in bonze.c) |
 | `fuse` | synth | released | 90–154 per voice by path (clean 90, driven with an effect 154), worst block 163, ~4 more since v6 |
 | `space` | fx | released | 240–318 steady by key and knobs, worst block 395 |
 | `buffer` | tape fx | released | 148–191 by key on the device's cold code cache (no effect 29), worst block 201 (the filter); `opz cycles` alone 65–92, worst block 109 |
