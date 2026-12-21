@@ -40,11 +40,15 @@ typedef struct State {
     uint32_t delay;     /* delay, frames */
     int32_t bpm;        /* the tempo and note value the delay was computed for */
     int32_t division;
+    uint32_t te_tape_step; /* never written: TE's tape reads it after a switch (dev/docs/known-bugs.md, KB-8) */
     fract32 tone[2];    /* the feedback low-pass, left and right */
     uint32_t track;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(State, te_tape_step) == 0x18, "TE's tape reads the state word at 0x18");
+#endif
 
 static const ModuleCallbackInterface *s_cb;
 
