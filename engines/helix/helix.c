@@ -76,11 +76,11 @@
  * genome). render's per-block setup is built for size, the strand loops in assembly, the output loop at -O2.
  *
  * Freezes (dev/docs/engines.md rules 10 and 11, Q-buffer): v7 froze an OP-Z (a stuck screen, a buzz) while P1 and P2
- * turned. v8, the same bits: no loop touches external memory (the strands' blocks on render's stack, now 508 bytes,
- * not in the slot's statics), a CSYNC after the strand loops and at render's end, no function returning to two callers
- * whose wrong path loads through a data value. Built with -mspecld-anomaly and -mcsync-anomaly. Every zone's bench
- * traced with each branch's and each return's wrong path walked: no load through a P or I register holding a
- * non-address.
+ * turned. v8, the same bits, didn't: no loop touches external memory (the strands' blocks on render's stack, now 508
+ * bytes, not in the slot's statics), a CSYNC after the strand loops and at render's end, no function returning to two
+ * callers whose wrong path loads through a data value. v9: a CSYNC after the genome's copy at load too. Built with
+ * -mspecld-anomaly and -mcsync-anomaly. `opz crashcheck --trace` passes (every zone forced, each branch's and each
+ * return's wrong path walked, every loop's stores read).
  *
  * Tweaks (plug.json, live in the lab, constants on the device): unison's detune range, strand B's share of it and its
  * stereo width, the rhythm's folds, scale-down and smoothing, mutation's four spreads, the sweep's and the swell's
@@ -115,6 +115,15 @@
 #define COLD  __attribute__((noinline))
 #define SETUP
 #define HOT   __attribute__((noinline))
+#endif
+
+/* A BF707 core can hang when an interrupt returns into a hardware loop that stores to external memory (the slot's
+ * statics, dev/docs/engines.md rule 12): the strands' blocks are on render's stack (L1), and a CSYNC follows the strand
+ * loops, ends render and follows the genome's copy, as in buffer. */
+#if defined(__bfin__)
+#define SYNC() __builtin_bfin_csync()
+#else
+#define SYNC() ((void)0)
 #endif
 
 #define ONE      OPZ_ONE
@@ -172,6 +181,7 @@ static COLD void grow(void)
 {
     uint8_t *g = s_g;
     for (int i = 0; i < OPZ_GENOME_BYTES; i++) g[i] = opz_genome.bytes[i];
+    SYNC();
     s_seed = ((uint32_t)g[25] << 24 | (uint32_t)g[26] << 16 | (uint32_t)g[27] << 8 | g[28]) | 1u;
 }
 
@@ -357,15 +367,6 @@ typedef struct Strand {
 } Strand;
 
 #define OFS(f) [f] "i"(__builtin_offsetof(Strand, f))
-
-/* No loop touches external memory: a BF707 core can hang when an interrupt returns into a hardware loop that loads or
- * stores in DDR (dev/docs/open-questions.md, Q-buffer), the slot's statics and tables included. So the strands' blocks
- * are on render's stack (L1), and a CSYNC follows the strand loops and ends render, as in buffer. */
-#if defined(__bfin__)
-#define SYNC() __builtin_bfin_csync()
-#else
-#define SYNC() ((void)0)
-#endif
 
 static HOT void strand(const Strand *st)
 {
