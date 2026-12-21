@@ -5,10 +5,10 @@
   "pattern": [0, 0, 2, null, 0, 0, 2, null, 0, 0, 2, null, 0, 0, 2],
   "summary": "Stereo trance gate chopping tracks or ducking them.",
   "memoryslot": 21,
-  "engine_version": 18,
+  "engine_version": 19,
   "plug": {
     "id": 62906,
-    "version": 18,
+    "version": 19,
     "name": "gater",
     "trackmask": 1024,
     "flags": 16,

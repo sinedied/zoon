@@ -1,5 +1,6 @@
 # gater changelog
 
+- **19**: switching the tape back to teenage engineering's tape while playing no longer can leave its loop stuck (after a note held about a minute). Same sound. Restart the OP-Z after the update.
 - **18**: no chance mode; the play mode in thirds, as the tape's LED shows it.
 - **17**: P1 sets the held tremolo's rate, 1/128 to a bar.
 - **16**: P2's right side a release tail (no pluck).

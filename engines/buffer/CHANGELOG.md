@@ -1,5 +1,6 @@
 # buffer changelog
 
+- **19**: switching the tape back to teenage engineering's tape while playing no longer can leave its loop stuck (after an effect played about a minute). Same sound. Restart the OP-Z after the update.
 - **18**: memory slot 5 instead of 2, where some OP-Z units register teenage engineering's unreleased `dxfm`, which overwrote buffer at every start. Same sound. Restart the OP-Z after the update.
 - **17**: released: v15's code (v16's test build never played). Same sound.
 - **16**: a test build: v15 without the sync after the input loops, to learn whether the loops alone ended the freezes. Same sound.

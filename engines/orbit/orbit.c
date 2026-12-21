@@ -103,6 +103,7 @@ typedef struct State {
     uint32_t lfo2;                      /* drift: its slower companion's phase, never reset */
     fract32 duck;                       /* the ducker set last block: the OS applies it to this one */
     fract32 gain;                       /* the output gain, ramped */
+    uint32_t te_tape_step;              /* never written: TE's tape reads it after a switch (known-bugs.md, KB-8) */
     fract32 fade;                       /* the playing type against its dry signal: 0 .. 1 */
     int32_t d[3][2];                    /* the taps' delays at the last block's end (Q15 frames) */
     fract32 a[2];                       /* the phaser's coefficients at the last block's end */
@@ -118,6 +119,9 @@ typedef struct State {
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(State, te_tape_step) == 0x18, "TE's tape reads the state word at 0x18");
+#endif
 
 /* The playing row's block: what the sample loops need. dry and wet (Q30) hold the fade, the ducker, the output gain
  * and the type's mix; they and the feedback step linearly from the block's start to its end. */

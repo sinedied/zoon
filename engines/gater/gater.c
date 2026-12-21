@@ -93,6 +93,7 @@ typedef struct State {
     fract32 duck;          /* the ducker set last block: the OS applies it to this one */
     fract32 gain[2];       /* balance x gain, ramped */
     uint32_t step_pos;     /* samples into the note's current step */
+    uint32_t te_tape_step; /* never written: TE's tape reads it after a switch (known-bugs.md, KB-8) */
     uint32_t since;        /* samples since the note started (saturating) */
     uint32_t wait;         /* samples the gate still holds where it is, after a step's end */
     uint32_t late;         /* samples a step after the note's first opens late (that wait): open as long after it */
@@ -119,6 +120,9 @@ typedef struct State {
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(State, te_tape_step) == 0x18, "TE's tape reads the state word at 0x18");
+#endif
 
 static const ModuleCallbackInterface *s_cb;
 

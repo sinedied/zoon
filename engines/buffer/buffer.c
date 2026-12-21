@@ -93,7 +93,7 @@
  * Cost first (the tape runs untimed inside the OS's block: dev/docs/cpu.md): a frame is both channels in a word, Q15,
  * worked as the Blackfin's 2 x 16 vectors (an interpolated tap in three instructions, the bus's soft clip in six); the
  * host build has the same arithmetic in C, so the simulator hears the device's bits. Integers only, no division in the
- * sample loop, nothing cleared, 196-byte state, 1.5 MB in mem. A block where nothing moves takes a lean path (the
+ * sample loop, nothing cleared, 200-byte state, 1.5 MB in mem. A block where nothing moves takes a lean path (the
  * delays walk their lines in pointer runs split at the wrap). The device runs each block on a cold code cache (~0.75
  * cycles a sample per distinct 32-byte code line it runs: dev/docs/cpu.md), so a block's code is kept short: rare
  * paths cold and out of line, a start apart from its note, the effects' loops Blackfin asm (#if defined(__bfin__))
@@ -298,15 +298,15 @@ typedef struct State {
     uint32_t wpos, filled;              /* the ring's write head (frames, free running) and how much it holds */
     uint32_t epos, efill;               /* the echo line's, and what the playing echo wrote */
     uint32_t need;                      /* the furthest back the playing effect will read, frames */
+    uint32_t te_tape_step;              /* never written: TE's tape reads it after a switch (known-bugs.md, KB-8) */
     uint32_t t;                         /* samples since the effect started */
-    uint32_t since;                     /* samples since the note started */
     uint32_t tempo;                     /* the tempo (top 9 bits) and its samples per tick (Q8) */
     uint32_t rcount, rstep;             /* random: its notes so far (live, stopped: each its own), its draw's seed */
     fract32 duck;                       /* the ducker set last block (the OS applies it now) */
     int32_t fade;                       /* dry -> effect, Q15 (no Q31 0.5: 0x40000000 is a hang address, see renderFX) */
     fract32 gain[2];                    /* balance x gain, ramped */
     Fx fx;
-    uint8_t track, cur, want, mode, pending, rnd, rp1, rp2, started;
+    uint8_t cur, want, mode, pending, rnd, rp1, rp2, started;
     uint8_t rknobs;                     /* the effect playing is random's draw: its P1/P2, to the end of its tail */
     uint8_t dip;                        /* the effect asks for the dry signal: it switches its mode once there */
     uint8_t key, note, held, stale;
@@ -314,11 +314,15 @@ typedef struct State {
     uint8_t again;                      /* the playing effect struck again: it starts over next block */
     uint16_t lim;                       /* the limiter's gain reduction (Q15, 0: none) at the block's end */
     uint16_t tpct;                      /* the return's trim: the key's GAIN percent, x2 for a half-scale effect */
+    uint16_t since;                     /* samples since the note started, to 0xffff (a tick is under 1,500) */
     /* written by onNoteOn, taken by renderFX (which may run while onNoteOn is half done: `trigger` goes last) */
     uint8_t next_key, next_note, next_released, next_stale, next_cont, trigger;
 } State;
 
 _Static_assert(sizeof(State) <= OPZ_FX_STATE_BYTES, "the FX state must fit in OPZ_FX_STATE_BYTES");
+#if defined(__bfin__)
+_Static_assert(__builtin_offsetof(State, te_tape_step) == 0x18, "TE's tape reads the state word at 0x18");
+#endif
 
 /* What every effect needs this block. */
 typedef struct Ctx {
@@ -5454,7 +5458,6 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     (void)arg2; (void)scratch;
     State *s = state;
     opz_clear(s, sizeof(State));
-    s->track = (uint8_t)track;
     s->mem = track == OPZ_TRACK_TAPE ? (Mem *)mem : 0;
     if (s->mem) {                                            /* the limiter's reference: from the input to come */
         s->mem->ref[0] = s->mem->ref[1] = 0;
@@ -5910,7 +5913,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 {
     (void)pitchBend;
     State *s = state;
-    int tape = s->track == OPZ_TRACK_TAPE;
+    int tape = s->mem != 0;                                  /* init gives the pool on the tape only */
     int playing = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_PLAYING, 0)) > 0;
     if (tape) s_cb->sequencerSetValue(OPZ_SEQ_KEY(OPZ_SEQ_TAPE_FREEZE, 0), !playing);   /* as TE's tape (Q-32) */
     if (!out) return;                                        /* master (in place): never offered, leave the mix */
@@ -6013,7 +6016,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (c.fresh && c.dry) playing_fx = 0;
 
     uint32_t since = s->since + BLOCK;
-    s->since = since > 0x7fffffffu ? 0x7fffffffu : since;
+    s->since = (uint16_t)(since > 0xffffu ? 0xffffu : since);
     if (__builtin_expect(d.none && s->mode == M_IDLE, 0)) {  /* nothing taken from the tracks: nothing back */
         for (int i = 0; i < 2 * BLOCK; i++) out[i] = 0;
         s->need = 0;
