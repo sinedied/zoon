@@ -41,7 +41,7 @@ CPU: `opz cycles`, in cycles per sample (per voice for synths and drums). The br
 | `nori` | synth | experimental | |
 | `shon` | synth | experimental | |
 | `final` | master fx | in development | |
-| `helix` | synth | in development | 120–124 per voice by shape zone, mono or stereo (129–132 in the rhythm zones, the bench's tick callback), worst block 144, the same for every genome, the soak's costliest render 146 |
+| `helix` | synth | in development | 122–126 per voice by shape zone, mono or stereo (130–133 in the rhythm zones, the bench's tick callback), worst block 143, the same for every genome, the soak's costliest render 145 |
 
 ## Folder layout
 

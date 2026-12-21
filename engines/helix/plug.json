@@ -3,10 +3,10 @@
   "kind": "synth",
   "summary": "Double helix of folded waves, coded in your OP-Z's DNA. No other unit shares its tone, sweep, mutations or rhythm.",
   "memoryslot": 80,
-  "engine_version": 7,
+  "engine_version": 8,
   "plug": {
     "id": 62923,
-    "version": 7,
+    "version": 8,
     "name": "helix",
     "trackmask": 240,
     "flags": 0,

@@ -69,17 +69,23 @@
  * sum), a standard deviation of 1.3 dB: the strands never cancel the root, no gain control. The presets: -0.9..+3.4 dB
  * from TE's medians on their tracks.
  *
- * CPU (`opz cycles`): 120..124 cycles per sample per voice by shape zone (the wrap the costliest), mono or stereo,
- * worst block 135 (budget: target 150, sustained 167, one block 188), the same for every genome (`--genomes 4`: within
- * 0.4). In the rhythm zones 129..132, worst block 144: the bench's tick callback divides (the OP-Z's likely costs less),
- * read once a block and the step only when the tick wraps. The soak's costliest render 146 (200,000 blocks, a random
- * genome). render's per-block setup is built for size, the strand loops in assembly, the output loop at -O2. Built with
- * -mspecld-anomaly and -mcsync-anomaly (dev/docs/engines.md rule 10).
+ * CPU (`opz cycles`): 122..126 cycles per sample per voice by shape zone (the wrap the costliest), mono or stereo,
+ * worst block 136 (budget: target 150, sustained 167, one block 188), the same for every genome (`--genomes 4`: within
+ * 0.3). In the rhythm zones 130..133, worst block 143: the bench's tick callback divides (the OP-Z's likely costs less),
+ * read once a block and the step only when the tick wraps. The soak's costliest render 145 (200,000 blocks, a random
+ * genome). render's per-block setup is built for size, the strand loops in assembly, the output loop at -O2.
+ *
+ * Freezes (dev/docs/engines.md rules 10 and 11, Q-buffer): v7 froze an OP-Z (a stuck screen, a buzz) while P1 and P2
+ * turned. v8, the same bits: no loop touches external memory (the strands' blocks on render's stack, now 508 bytes,
+ * not in the slot's statics), a CSYNC after the strand loops and at render's end, no function returning to two callers
+ * whose wrong path loads through a data value. Built with -mspecld-anomaly and -mcsync-anomaly. Every zone's bench
+ * traced with each branch's and each return's wrong path walked: no load through a P or I register holding a
+ * non-address.
  *
  * Tweaks (plug.json, live in the lab, constants on the device): unison's detune range, strand B's share of it and its
  * stereo width, the rhythm's folds, scale-down and smoothing, mutation's four spreads, the sweep's and the swell's
  * depths, the mirror's end, the anti-aliasing's limits and the wrap's rounding. Their defaults are the numbers above.
- * Any value baked into plug.json fits the slot (the split and the smoothing add code only away from 100 and 0: 16 bytes
+ * Any value baked into plug.json fits the slot (the split and the smoothing add code only away from 100 and 0: 176 bytes
  * free with both, the closest of the combinations tried).
  *
  * Every genome costs the same (the genes set coefficients and per-block choices, never the per-sample path) and keeps
@@ -208,8 +214,9 @@ void onNoteOff(int note, void *state)
 
 /* The rhythm's position in ticks within a bar (0..383): a clock of its own fed by the ticks (they run whether the
  * sequencer plays or not), put back on the sequencer's step and tick while it plays, at each step and when `sync`. Every
- * voice reads it each block: the first one moves it. */
-static SETUP int32_t clock_pos(int sync)
+ * voice reads it each block: the first one moves it. Inlined in its two callers: a return shared by them sent a wrong
+ * path loading through a data value (rule 10). */
+static inline __attribute__((always_inline)) int32_t clock_pos(int sync)
 {
     int32_t tk = s_cb->sequencerGetValue(OPZ_SEQ_KEY(OPZ_SEQ_TICK, 0));
     if (tk < 0 || tk > 23) tk = 0;
@@ -351,7 +358,14 @@ typedef struct Strand {
 
 #define OFS(f) [f] "i"(__builtin_offsetof(Strand, f))
 
-static int16_t s_a[OPZ_BLOCK_FRAMES], s_b[OPZ_BLOCK_FRAMES];   /* one voice's strands A and B, weighted, Q15 */
+/* No loop touches external memory: a BF707 core can hang when an interrupt returns into a hardware loop that loads or
+ * stores in DDR (dev/docs/open-questions.md, Q-buffer), the slot's statics and tables included. So the strands' blocks
+ * are on render's stack (L1), and a CSYNC follows the strand loops and ends render, as in buffer. */
+#if defined(__bfin__)
+#define SYNC() __builtin_bfin_csync()
+#else
+#define SYNC() ((void)0)
+#endif
 
 static HOT void strand(const Strand *st)
 {
@@ -543,16 +557,17 @@ static inline int32_t add16(int32_t a, int32_t b) { return sat16(a + b); }
 static inline int32_t sub16(int32_t a, int32_t b) { return sat16(a - b); }
 #endif
 
-/* The root and the strands, then the envelope and the gains, added into the track's buffer: mid root + A + B, side
- * w (A - B) (unison spreads A to the left and B to the right by w, 0 without it), each side saturated to 16 bits (a wide
- * side can peak past full scale, the mid alone peaks below 0.95). Returns the root's phase after the block. */
-static HOT uint32_t stereo_out(fract32 *out, uint32_t cp, uint32_t inc, fract32 gl, fract32 gr, fract32 dgl,
-                               fract32 dgr, int32_t w)
+/* The root and the strands (ab: A's block, then B's), then the envelope and the gains, added into the track's buffer:
+ * mid root + A + B, side w (A - B) (unison spreads A to the left and B to the right by w, 0 without it), each side
+ * saturated to 16 bits (a wide side can peak past full scale, the mid alone peaks below 0.95). Returns the root's phase
+ * after the block. */
+static HOT uint32_t stereo_out(fract32 *out, const int16_t *ab, uint32_t cp, uint32_t inc, fract32 gl, fract32 gr,
+                               fract32 dgl, fract32 dgr, int32_t w)
 {
     for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) {
         int32_t xr = (int32_t)cp >> 16;
         int32_t root = opz_mul16(xr, Q15 - (xr ^ (xr >> 31))) >> 14;
-        int32_t a = s_a[i], b = s_b[i], mid = (opz_mul16(root, ROOT) >> 16) + a + b, side = M(a - b, w);
+        int32_t a = ab[i], b = ab[OPZ_BLOCK_FRAMES + i], mid = (opz_mul16(root, ROOT) >> 16) + a + b, side = M(a - b, w);
         out[2 * i] = opz_add_q31(out[2 * i], opz_mul16(add16(mid, side), gl >> 16));
         out[2 * i + 1] = opz_add_q31(out[2 * i + 1], opz_mul16(sub16(mid, side), gr >> 16));
         gl += dgl;
@@ -732,15 +747,17 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     /* strand A on the note detuned up, B on twice it detuned down, a quarter turn ahead of the root (tri15 of p + 1/4:
      * a cosine's alignment) */
     uint32_t cp = s->cp, up = s->up;
+    int16_t ab[2 * OPZ_BLOCK_FRAMES] __attribute__((aligned(4)));   /* strands A and B, weighted, Q15 */
     Strand st;
     st.p = up + 0x40000000u;
     st.dp = uinc;
     st.k = s->ka;
     st.dk = dka;
     st.bend = s->shape[0];
-    st.buf = s_a;
+    st.buf = ab;
     dress(&st, s->shape, ra, ga);
     strand(&st);
+    SYNC();
     int32_t split = opz_tweak(OPZ_TWEAK_UNISON_SPLIT);
     if (split == 100) {
         st.p = (cp << 2) - (up << 1) + 0x40000000u;
@@ -755,14 +772,16 @@ SETUP void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     st.k = s->kb;
     st.dk = dkb;
     st.bend = s->shape[1];
-    st.buf = s_b;
+    st.buf = ab + OPZ_BLOCK_FRAMES;
     dress(&st, s->shape, rb, gb);
     strand(&st);
+    SYNC();
 
-    s->cp = stereo_out(out, cp, inc, gl, gr, dgl, dgr, w);
+    s->cp = stereo_out(out, ab, cp, inc, gl, gr, dgl, dgr, w);
     s->up = up + uinc * OPZ_BLOCK_FRAMES;
     s->ka = ka;
     s->kb = kb;
+    SYNC();
 }
 
 OPZ_EXPORTS_INSTRUMENT();
