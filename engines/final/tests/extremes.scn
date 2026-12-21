@@ -11,5 +11,5 @@ param p1 0 8
 param p1 255 12
 param p1 128 16
 expect sound 0 24
-expect peak_below -0.15 5 9
-expect peak_below -0.15 13 24
+expect peak_below -0.35 5 9
+expect peak_below -0.35 13 24

@@ -4,15 +4,17 @@
  * brickwall limiter and a soft clip under a ceiling.
  *
  *   P1     amount  0 = bypass, bit for bit (the mix passes untouched, as through TE's chorus at 0). 1 .. 255 from
- *                  gentle to hard: the loudness target and the compressor's ratio rise with it, the tone and width
- *                  are full from 128, and from 171 the limiter lets peaks over the ceiling for the soft clip to round
+ *                  gentle to hard: the leveler and the compressor fade in up to 64 (P1 1 keeps the mix's level), the
+ *                  loudness target and the compressor's ratio rise with it, the tone and width are full from 128, and
+ *                  from 171 the limiter lets peaks over the ceiling for the soft clip to round under it
  *   P2     never read: on master it is the OS's drive, applied after the engine
  *
  * On master the OS calls renderFX with out = NULL: the engine works in place on `in`, the main mix, after FX1 and FX2
  * and before the OS's master filter, DC blocker, the bounce tap, its compressor, level and drive. Master has one page
  * (P1, P2, filter, resonance): no pan, level, LFO or notes reach it, `gain` is always 1.0, its words are smoothed by
- * the OS (~93 ms). The ceiling holds at the bounce tap: the OS's master level after it raises the output (x1.75 at
- * 128) into its own clip, so the mixer's master level is best at 0 with this engine.
+ * the OS (~93 ms). The ceiling holds at the engine's output: the OS's DC blocker (6.85 Hz) can raise a clipped peak by
+ * up to 0.2 dB before the bounce tap, hence -0.4 dBFS by default, and the OS's master level after the tap raises the
+ * output (x1.75 at 128) into its own clip, so the mixer's master level is best at 0 with this engine.
  *
  * Signal path, per frame, in mid and side (M = (L + R) / 2, S = (L - R) / 2, at half scale so that no band's
  * difference saturates):
@@ -55,27 +57,31 @@
  * smoothstep. Back to P1 0, 8 blocks crossfade out (after the waiting block's clip, if any) and the next block starts
  * over. The blend is worked out in the accumulators, exact for any two values (no wrap when they are far apart).
  *
- * Measured on version 2's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -17.5 LUFS,
- * peaks -4.5 dBFS, a breakdown 5.3 dB quieter): P1 40 -16.2 LUFS (crest 14.2 -> 14.0 dB), 128 -12.8 (13.6), 200 -10.6
- * (11.4), 255 -8.9 (9.7), every output peak at or under the ceiling once engaged (-0.20 dBFS). The breakdown stays 4.5
- * dB under the groove at 128 (4.0 at 255), the groove after it as loud as before it. At 128 against the mids: low +0.6
- * dB, air (over 9 kHz) +2.0 dB, side +0.9 dB above the crossover. The tone alone at 255: +1.2 dB at 30 Hz (the full
- * gain toward DC), 0 at 120 Hz and 1 kHz, +1.7 dB at 9 kHz, +2.3 at 16 kHz, +2.4 at 20 kHz. A sustained full-scale 40
- * Hz sine at the ceiling: no measurable THD at 128 (the 25 ms hold spans its period, 0.37 % with no hold), 3.5 % at
- * 255, the soft clip's own (1.4 % at 100 Hz). A clip drive of 1.5 dB buys +0.9 LU at 255, 3 dB only +1.2. The band
- * gains are multiplied at 32 bits (the cross products of their low halves too): a 16-bit gain's 1/2048 steps showed as
- * the leveler eased.
+ * Measured on version 3's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -18.4 LUFS,
+ * peaks -4.2 dBFS, crest 14.4 dB, a breakdown 5.3 dB quieter): P1 40 -17.4 LUFS (crest 14.4 dB), 128 -13.4 (13.3), 200
+ * -11.2 (11.1), 255 -9.6 (9.5), every output peak at or under the ceiling once engaged (-0.40 dBFS). The breakdown
+ * stays 4.8 dB under the groove at 128 (4.1 at 255), the groove after it as loud as before it. The same mix 12 dB
+ * quieter (-30.3 LUFS): P1 1 -30.4, 16 -27.5, 32 -24.4, 64 -18.3, 128 -17.9. Two seconds of silence before it change
+ * nothing: the leveler's gain 1.5 s in is +4.2 dB either way (+10.4 after the silence in version 2). At 128 against
+ * the mids: low +0.6 dB, air (over 9 kHz) +2.0 dB, side +0.9 dB above the crossover. The tone alone at 255: +1.2 dB at
+ * 30 Hz (the full gain toward DC), 0 at 120 Hz and 1 kHz, +1.7 dB at 9 kHz, +2.3 at 16 kHz, +2.4 at 20 kHz. A 175 Hz
+ * sine at -0.1 dBFS at 128: 0.001 % THD (6.2 % in version 2, its split saturating). A 40 Hz sine at -6 dBFS forced
+ * into the limiter (the target at 0 LUFS, the leveler's range and budget opened): 0.04 % THD at 128 (the 25 ms hold
+ * spans its period, 0.72 % with no hold), 4.1 % at 255, the soft clip's own (3.9 % at 100 Hz). A clip drive of 1.2 dB
+ * buys +0.5 LU at 255, 3 dB only +0.7. The band gains are multiplied at 32 bits (the cross products of their low
+ * halves too): a 16-bit gain's 1/2048 steps showed as the leveler eased.
  *
- * CPU (`opz cycles`, measured on version 2's code): 90.2 cycles per sample on average over the cases, 1.4 at P1 0,
- * 90.6 at P1 128 and 106.9 at P1 255 (the clip). Worst block 108.0 (knobs moving on full-scale input or the plug
- * selected again while playing). The 300000-block soak's costliest render 111.2 at P1 255, under TE's chorus's 116.
- * Per frame: the split 28 instructions, the gains 16.5 (a step every two frames), the detection 5.5, the output 10
- * (25 with the clip, 21 crossfading, plus 4 a sample keeping the dry mix). FIN_NO_PASSES skips the passes but keeps
- * the dry copy: 29.5 at P1 255, 32.5 at most. The leveler and the compressor's envelopes step on alternate blocks.
+ * CPU (`opz cycles`, measured on version 3's code): 92.9 cycles per sample on average over the cases, 1.4 at P1 0,
+ * 109.3 at P1 255 (the clip). Worst block 112.5 (the plug selected again while playing, the knobs moving: a
+ * crossfade's blocks). The 300000-block soak's costliest render 114.8 in the hard zone (the clip, every 16 frames'
+ * limit worked out), under TE's chorus's 116. Per frame: the split 28 instructions, the gains 18 (a step every two
+ * frames), the detection 5.5, the output 10 (25 with the clip, 23 crossfading, plus 4 a sample keeping the dry mix).
+ * FIN_NO_PASSES skips the passes but keeps the dry copy: 29.7 at P1 255, 33.0 at most. The leveler and the
+ * compressor's envelopes step on alternate blocks.
  *
- * 4752 bytes in a 5120-byte slot: one loop body per pass, including the last frame, and the block math built for
+ * 4880 bytes in a 5120-byte slot: one loop body per pass, including the last frame, and the block math built for
  * size. The passes are Blackfin assembly with C twins that render the same bits (FIN_NO_ASM builds the C in a 10 KB
- * slot, `opz cycles --json` hashes match on all 46 cases). Integers only, 184 bytes per track in `state`, 828 bytes
+ * slot, `opz cycles --json` hashes match on all 46 cases). Integers only, 188 bytes per track in `state`, 820 bytes
  * of stack. The pool (1 KB) holds the waiting block, then a crossfade's dry mix: typically 128 accesses to 16 32-byte
  * lines a block, at most 384 to 32 lines. Each pool store alone in its instruction and a CSYNC at the render's end.
  * The only stores paired with a load write to `in` in the gain pass.
@@ -840,7 +846,8 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
 
     /* ---- per block: what P1 sets ---- */
     int32_t target = DB(TW(TARGET_LO)) + opz_mul_q31(DB(TW(TARGET_HI) - TW(TARGET_LO)), a);
-    int32_t sl = s->slope_lo + opz_mul_q31(s->slope_hi - s->slope_lo, a);
+    fract32 amount = opz_shl_q31(a, 2);                  /* the leveler and the compressor: full from 64 */
+    int32_t sl = opz_mul_q31(s->slope_lo + opz_mul_q31(s->slope_hi - s->slope_lo, a), amount);
     fract32 tone = opz_shl_q31(a, 1);                    /* the tone and width: full from 128 */
     int32_t low = opz_mul_q31(DB10(TW(LOW_SHELF)), tone);
     int32_t air = opz_mul_q31(s->air, tone);
@@ -856,7 +863,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     if (!(s->valid & 2)) s->lauto = -target;              /* unity until the leveler has learned the mix */
     if (s->valid & 1) {
         lev = max32(min32(s->lauto + target, DB(TW(LEV_UP))), -DB(TW(LEV_DOWN)));
-        lev = min32(lev, th + budget - s->pk);            /* no further than the limiting P1 allows */
+        lev = min32(opz_mul_q31(lev, amount), th + budget - s->pk);   /* no further than the limiting P1 allows */
         int32_t w = DB(TW(GLUE_KNEE)), most = DB(TW(GLUE_MAX));
         int32_t ol = max32(s->fast[0], s->slow[0]) + lev + low - target - DB(TW(GLUE_LOW));
         int32_t ou = max32(s->fast[1], s->slow[1]) + lev - target - DB(TW(GLUE_THRESH));

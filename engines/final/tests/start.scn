@@ -13,4 +13,4 @@ preset 0 0 127 127 127 255 127 127 127 0 127 128 0 127 182 232 128 0
 param p1 128
 expect silence 0 7
 expect sound 9 32
-expect peak_below -0.15 9 32
+expect peak_below -0.35 9 32

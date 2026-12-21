@@ -218,7 +218,7 @@
     },
     {
       "name": "glue_attack",
-      "default": 20,
+      "default": 30,
       "min": 1,
       "max": 100,
       "unit": "ms",
@@ -252,12 +252,12 @@
     },
     {
       "name": "ceiling",
-      "default": -2,
+      "default": -4,
       "min": -60,
       "max": 0,
       "decimals": 1,
       "unit": "dBFS",
-      "description": "no output peak above it"
+      "description": "no peak above it at the engine's output (the OS's DC blocker after it can raise a clipped peak by up to 0.2 dB)"
     },
     {
       "name": "lim_hold",
@@ -269,7 +269,7 @@
     },
     {
       "name": "lim_release",
-      "default": 60,
+      "default": 45,
       "min": 10,
       "max": 500,
       "step": 5,
@@ -287,7 +287,7 @@
     },
     {
       "name": "clip_drive",
-      "default": 15,
+      "default": 12,
       "min": 0,
       "max": 60,
       "decimals": 1,
