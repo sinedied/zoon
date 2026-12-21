@@ -4,10 +4,10 @@
   "tape": true,
   "summary": "Selection of chorus, flanger and phaser flavours, smooth or warbled.",
   "memoryslot": 19,
-  "engine_version": 8,
+  "engine_version": 9,
   "plug": {
     "id": 62908,
-    "version": 8,
+    "version": 9,
     "name": "orbit",
     "trackmask": 1024,
     "flags": 16,

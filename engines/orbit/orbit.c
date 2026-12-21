@@ -136,6 +136,16 @@ typedef struct Plan {
 
 static const ModuleCallbackInterface *s_cb;
 
+/* After the loops that store to the pool (the lines and the phaser's states, in external memory) and before returning
+ * to the OS: CSYNC. A BF707 core can hang when an interrupt returns into a hardware loop storing to external memory, a
+ * CSYNC after it cures that, a NOP doesn't (dev/docs/engines.md rule 12). The same bits. */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
+
 static int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 /* A mirrored line (`head` = its frame LINE + w) D frames (Q16) back, linearly interpolated with one multiply, Q15.
@@ -676,6 +686,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->lfo += span;
     s->lfo2 += span2;
     s->write = (s->write + OPZ_BLOCK_FRAMES) & LINE_MASK;
+    drain();
 }
 
 OPZ_EXPORTS_FX();

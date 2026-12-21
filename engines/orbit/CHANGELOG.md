@@ -1,5 +1,6 @@
 # orbit changelog
 
+- **9**: no sound change: hardened against a rare freeze on the OP-Z, a sync after the loops that write its delay lines (`opz crashcheck --trace`). Restart the OP-Z after the update.
 - **8**: switching the tape back to teenage engineering's tape while playing no longer leaves its loop stuck, the marked tracks replaced by it. Same sound. Restart the OP-Z after the update.
 - **7**: the key's LED stays lit after the sequencer's resets; the restart's glide fixed at 11.6 ms.
 - **6**: a key map to remember (choruses to the left, flangers and phasers to the right, the same types drifting an octave up), the flanger reaching the jet, no loop mode; patterns saved with version 5 hold other types.
