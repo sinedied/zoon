@@ -1,5 +1,6 @@
 # nioh changelog
 
+- **14**: no sound change: a sync after the tables made at load, against the OP-Z's rare core hang (rule 12).
 - **13**: no hang on the cymbals' and the open hat's tails: the quiet parts' decoding without the short loop that can stop the OP-Z (a constant beep). Same sound.
 - **12**: the clap's filters stay stable at the top octaves (octave +2 with P1 up ran away); no hit lost when the OS renders a voice before its note-on is done; the rim's top mode no longer drops to 50 Hz at extreme tunings; a closed hat's choke set in render (rule 6).
 - **11**: built against the speculative loads that can hang the OP-Z (rule 10). Same sound.

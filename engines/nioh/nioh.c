@@ -39,8 +39,9 @@
  * Same ground rules as every engine: integers only, no division in the sample loop, P1, P2 and the green page read
  * every block, level, pan and velocity applied here (opz_voice_gains). BD at level 200, velocity 100: about -15 dBFS.
  * Built against the BF707's speculative-load hang (v11, dev/docs/engines.md rule 10): -mspecld-anomaly, and leave()
- * before render returns. No store to s_buf or s_scr (statics, in external memory) shares an instruction with another
- * memory access in a hardware loop, so no other CSYNC is needed (scripts/loops.ts: out_ramp's paired stores go to out).
+ * before render returns. Every hardware loop storing into the slot (s_buf, s_scr, the tables made at load: external
+ * memory) has a CSYNC before the OS runs again (rule 12): leave()'s at render's end, initModule's own (v14, the same
+ * bits). `opz crashcheck --trace`: no error in any play mode, Attack's upper half or the dynamics.
  *
  * The gate and loop play modes and the octave presses -1 .. +2 work on an OP-Z (proven 2026-12-07). The bytes each
  * mode reaches the engine with (0, 64, 128, 192 in the simulator and the lab) and whether a drum engine gets the
@@ -49,7 +50,7 @@
  *
  * The looped tails, measured as level wobble over 2 kHz (dB rms, the source / now): open hat 0.47 / 0.34, ride 1.04 /
  * 1.07, crash end 1.22 / 0.81; held in the loop mode 0.19 .. 0.31. The open hat's tail (0.26 .. 0.55 s) replays
- * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,168 of 51,200 bytes at version 13,
+ * earlier material for 54 % of it (the original: none). The slot is nearly full: 51,132 of 51,200 bytes at version 14,
  * 25.3 KB of them the samples.
  *
  * CPU (`opz cycles`, measured on version 10's code; per sound, mean / worst block, at Release 255, the crunch drive,
@@ -649,6 +650,10 @@ __attribute__((optimize("Os"))) uint32_t initModule(uint32_t version, const Modu
     tr_init();
     for (int i = 0; i < 4; i++)
         for (int k = 0; k < 2; k++) s_smp_lq[i][k] = (int16_t)time_q8(s_smp_decay[i][k]);
+#if defined(__bfin__)
+    /* the tables' loops above store into the slot (external memory): a CSYNC before the OS runs again (rule 12) */
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
     return 1;
 }
 
