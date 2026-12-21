@@ -4,10 +4,10 @@
   "master": true,
   "summary": "Side band filter combing the mix into hollow, metallic stripes.",
   "memoryslot": 85,
-  "engine_version": 5,
+  "engine_version": 6,
   "plug": {
     "id": 62917,
-    "version": 5,
+    "version": 6,
     "name": "stripes",
     "trackmask": 2048,
     "flags": 0,

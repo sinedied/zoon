@@ -27,7 +27,7 @@
  * (`level`) is a makeup from width and resonance, under which a wide spacing passes the kick's sub-bass through the
  * band at 0 Hz and gets louder.
  *
- * CPU (`opz cycles`, measured on version 5's code): 99 cycles per sample steady, 113 at the worst block (a switch
+ * CPU (`opz cycles`, measured on version 6's code): 99 cycles per sample steady, 113 at the worst block (a switch
  * block, P1 moving), every tweak value and a full-scale input included; 74 at P1 0 (the filter and the detector run
  * on, the output pass not): under TE's chorus's 116. A block runs in passes, each a Blackfin loop with a C reference
  * that renders the same bits: the filter, one channel at a time, on its lines in circular addressing; the auto
@@ -508,6 +508,16 @@ static void tune(State *s)
     s->p1 = -1;
 }
 
+/* After the loops that store to the pool (the filter's line writes, in external memory) and before returning to the
+ * OS: CSYNC. A BF707 core can hang when an interrupt returns into a hardware loop storing to external memory, a CSYNC
+ * after it cures that, a NOP doesn't (dev/docs/engines.md rule 12). The same bits. */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
+
 void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
     (void)pitchBend; (void)out; (void)gain;
@@ -616,6 +626,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
         uint32_t makeup = (uint32_t)s->dry_avg / wet; /* dry / (8 wet), Q16 */
         s->makeup = makeup < 0x8000u ? 0x8000u : makeup > 0x80000u ? 0x80000u : makeup;
     }
+    drain();
 }
 
 OPZ_EXPORTS_FX();
