@@ -4,11 +4,11 @@
   "master": true,
   "summary": "Last stop before release, from gentle polish to radio loud.",
   "memoryslot": 76,
-  "engine_version": 3,
+  "engine_version": 4,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
   "plug": {
     "id": 62922,
-    "version": 3,
+    "version": 4,
     "name": "final",
     "trackmask": 2048,
     "flags": 0,
@@ -85,7 +85,7 @@
     },
     {
       "name": "target_lo",
-      "default": -18,
+      "default": -12,
       "min": -30,
       "max": -6,
       "unit": "dB",
@@ -93,17 +93,17 @@
     },
     {
       "name": "target_hi",
-      "default": -9,
+      "default": -4,
       "min": -24,
-      "max": -4,
+      "max": 0,
       "unit": "dB",
       "description": "the leveler's loudness target at P1 255"
     },
     {
       "name": "lev_up",
-      "default": 12,
+      "default": 18,
       "min": 0,
-      "max": 18,
+      "max": 24,
       "unit": "dB",
       "description": "the most the leveler lifts"
     },
@@ -287,7 +287,7 @@
     },
     {
       "name": "clip_drive",
-      "default": 12,
+      "default": 30,
       "min": 0,
       "max": 60,
       "decimals": 1,

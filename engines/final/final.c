@@ -57,29 +57,29 @@
  * smoothstep. Back to P1 0, 8 blocks crossfade out (after the waiting block's clip, if any) and the next block starts
  * over. The blend is worked out in the accumulators, exact for any two values (no wrap when they are far apart).
  *
- * Measured on version 3's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -18.4 LUFS,
- * peaks -4.2 dBFS, crest 14.4 dB, a breakdown 5.3 dB quieter): P1 40 -17.4 LUFS (crest 14.4 dB), 128 -13.4 (13.3), 200
- * -11.2 (11.1), 255 -9.6 (9.5), every output peak at or under the ceiling once engaged (-0.40 dBFS). The breakdown
- * stays 4.8 dB under the groove at 128 (4.1 at 255), the groove after it as loud as before it. The same mix 12 dB
- * quieter (-30.3 LUFS): P1 1 -30.4, 16 -27.5, 32 -24.4, 64 -18.3, 128 -17.9. Two seconds of silence before it change
- * nothing: the leveler's gain 1.5 s in is +4.2 dB either way (+10.4 after the silence in version 2). At 128 against
- * the mids: low +0.6 dB, air (over 9 kHz) +2.0 dB, side +0.9 dB above the crossover. The tone alone at 255: +1.2 dB at
- * 30 Hz (the full gain toward DC), 0 at 120 Hz and 1 kHz, +1.7 dB at 9 kHz, +2.3 at 16 kHz, +2.4 at 20 kHz. A 175 Hz
- * sine at -0.1 dBFS at 128: 0.001 % THD (6.2 % in version 2, its split saturating). A 40 Hz sine at -6 dBFS forced
- * into the limiter (the target at 0 LUFS, the leveler's range and budget opened): 0.04 % THD at 128 (the 25 ms hold
- * spans its period, 0.72 % with no hold), 4.1 % at 255, the soft clip's own (3.9 % at 100 Hz). A clip drive of 1.2 dB
- * buys +0.5 LU at 255, 3 dB only +0.7. The band gains are multiplied at 32 bits (the cross products of their low
- * halves too): a 16-bit gain's 1/2048 steps showed as the leveler eased.
+ * Measured on version 4's code (the native harness on a synthesized 124 BPM track at the OP-Z's level, -18.4 LUFS,
+ * peaks -4.2 dBFS, crest 14.4 dB, a breakdown 5.3 dB quieter): P1 40 -13.7 LUFS (crest 13.6 dB), 128 -9.7 (9.7), 200
+ * -8.5 (8.8), 255 -6.8 (7.1), every output peak at or under the ceiling once engaged (-0.40 dBFS). The loudness costs
+ * the breakdown, the limiting flattening the groove more: 2.8 dB under it at 128, 1.6 at 255, the groove after it as
+ * loud as before it. The same mix 12 dB quieter (-30.3 LUFS): P1 1 -30.3, 16 -26.0, 32 -21.4, 64 -12.5, 128 -12.2.
+ * Two seconds of silence before it change nothing: the leveler's gain 1.5 s in is +9.7 dB either way. At 128
+ * against the mids: low +0.6 dB, air (over 9 kHz) +2.0 dB, side +0.9 dB above the crossover. The tone alone at 255:
+ * +1.2 dB at 30 Hz (the full gain toward DC), 0 at 120 Hz and 1 kHz, +1.7 dB at 9 kHz, +2.3 at 16 kHz, +2.4 at 20
+ * kHz. A 175 Hz sine at -0.1 dBFS at 128: no measurable THD (6.2 % in version 2, its split saturating). A 40 Hz sine
+ * at -6 dBFS forced into the limiter (the target at 0 LUFS, the leveler's range and budget opened): 0.04 % THD at 128
+ * (the 25 ms hold spans its period, 0.72 % with no hold), 8.6 % at 255, the soft clip's own (8.4 % at 100 Hz). The
+ * clip's 3 dB of drive buy +2.2 LU at 255 (1.2 dB +0.9, 6 dB only +2.4). The band gains are multiplied at 32 bits
+ * (the cross products of their low halves too): a 16-bit gain's 1/2048 steps showed as the leveler eased.
  *
- * CPU (`opz cycles`, measured on version 3's code): 92.9 cycles per sample on average over the cases, 1.4 at P1 0,
- * 109.3 at P1 255 (the clip). Worst block 112.5 (the plug selected again while playing, the knobs moving: a
- * crossfade's blocks). The 300000-block soak's costliest render 114.8 in the hard zone (the clip, every 16 frames'
+ * CPU (`opz cycles`, measured on version 4's code): 93.0 cycles per sample on average over the cases, 1.4 at P1 0,
+ * 109.3 at P1 255 (the clip). Worst block 112.7 (the plug selected again while playing, the knobs moving: a
+ * crossfade's blocks). The 300000-block soak's costliest render 113.8 in the hard zone (the clip, every 16 frames'
  * limit worked out), under TE's chorus's 116. Per frame: the split 28 instructions, the gains 18 (a step every two
  * frames), the detection 5.5, the output 10 (25 with the clip, 23 crossfading, plus 4 a sample keeping the dry mix).
  * FIN_NO_PASSES skips the passes but keeps the dry copy: 29.7 at P1 255, 33.0 at most. The leveler and the
  * compressor's envelopes step on alternate blocks.
  *
- * 4880 bytes in a 5120-byte slot: one loop body per pass, including the last frame, and the block math built for
+ * 4876 bytes in a 5120-byte slot: one loop body per pass, including the last frame, and the block math built for
  * size. The passes are Blackfin assembly with C twins that render the same bits (FIN_NO_ASM builds the C in a 10 KB
  * slot, `opz cycles --json` hashes match on all 46 cases). Integers only, 188 bytes per track in `state`, 820 bytes
  * of stack. The pool (1 KB) holds the waiting block, then a crossfade's dry mix: typically 128 accesses to 16 32-byte
