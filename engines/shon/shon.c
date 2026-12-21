@@ -119,16 +119,17 @@
  * dBFS; the loudest voices in the scenarios about -6 dBFS. Version 17's size pass against version 16: the loudness
  * within 0.04 dB in every scenario, the aliasing the same (within 0.1 dB, saw, square and pulse from C2 to C7); version
  * 20's against version 19 (rounding only): the loudness the same to 0.001 dB, the spectra within 0.04 dB, the aliasing
- * the same. It is 9,484 bytes (and 340 of .bss): 9,712 of its 10 KB slot's 10,240, 528 free (one voice loop for the
+ * the same. It is 9,432 bytes (and 340 of .bss): 9,660 of its 10 KB slot's 10,240, 580 free (one voice loop for the
  * whole map, the mix at the filter's scale from the drive's pass or a pass of its own; the PolyBLEP in one function;
  * render's per-block code and the code run on a change built for size).
  *
  * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags: no load in a branch's shadow, dev/docs/engines.md
  * rule 10), the pitch word and sustain's destinations read from memory where they're used, the LFO's phase read after
  * the OS's calls: no such data in a pointer register across a call (version 21 froze the OP-Z, a constant beep, as
- * sustain turned, with sustain's depth in P5 across 9 calls). The same bits out, 0.7 cycle a sample more.
+ * sustain turned, with sustain's depth in P5 across 9 calls). The same bits out, 0.7 cycle a sample more. A CSYNC at
+ * render's end, after the passes' loops into s_x (rule 12), the same bits.
  *
- * CPU (`opz cycles`, per sample per voice): 139 in the costliest case, 152 in the worst block (version 22), every case
+ * CPU (`opz cycles`, per sample per voice): 138 in the costliest case, 150 in the worst block (version 24), every case
  * within the target (150, sustained 167, one block 188). Forced on copies of version 20 (resonance 200 with the sub
  * two octaves down and full noise, P2 at the centre): the filter at 40 147 (worst block 161), at 200 146 (161); with
  * the attack at 255 (x8) 160 (176) and 157 (172); in the flat zone, driven, 157 (172). P1 forced to hard sync (0),
@@ -1507,6 +1508,12 @@ SMALL void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state,
     voice_block(out, s, &o);
     if (fwd == 2) s->s1 = s->s2 = s_x[OPZ_BLOCK_FRAMES - 1];   /* the flat zone's: an open low-pass's, its input */
     OPZ_ADSR_LEVEL(env) = lend;
+    /* After the passes' loops into s_x (a static: the slot, external memory) and before returning to the OS: CSYNC. A
+     * BF707 core can hang when an interrupt returns into a hardware loop storing to external memory, a CSYNC after it
+     * cures that, a NOP doesn't (dev/docs/engines.md rule 12). The same bits. */
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
 }
 
 OPZ_EXPORTS_INSTRUMENT();
