@@ -23,15 +23,16 @@
  * about -1 dBFS. The drive comes before the envelope: velocity, the envelope and level change its loudness, not its
  * grit. There is no oversampling: high driven notes alias.
  *
- * CPU (`opz cycles`, measured on version 8's code, chord C3-E4): 126 cycles per sample per voice, 142 under the drive;
- * worst block 184 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 87 of it is the
+ * CPU (`opz cycles`, measured on version 9's code, chord C3-E4): 124 cycles per sample per voice, 140 under the drive;
+ * worst block 181 at the top of the keyboard (budget: target 150, sustained 167, one block 188). About 87 of it is the
  * fixed part: the high-pass, the envelope and the output gains. Each saw is a branch-free naive pass (two saws per
  * loop) plus a PolyBLEP correction on the two samples around each wrap, found per block, never per sample: the cost
  * grows with the wraps, so the side saws fade out above 5.5 kHz (2.75 kHz under the drive) and every saw is silent
  * past Nyquist.
  *
  * Built with -mspecld-anomaly and -mcsync-anomaly (plug.json cflags, dev/docs/engines.md rule 10: no load in a
- * branch's shadow; the second changes nothing here). The same bits out, 2 cycles a sample more.
+ * branch's shadow; the second changes nothing here). The same bits out, 2 cycles a sample more. A CSYNC after the
+ * loops into s_saws and at render's end (rule 12, drain()), the same bits.
  *
  * The offsets and the mix curves follow Adam Szabo's published measurements of the JP-8000 ("How to Emulate the Super
  * Saw", 2010).
@@ -127,6 +128,17 @@ void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
 void onNoteOff(int note, void *state)
 {
     (void)note; (void)state;
+}
+
+/* CSYNC after a hardware loop that stores to s_saws (a static: the slot, external memory) and at render's end. A BF707
+ * core can hang when an interrupt returns into a hardware loop storing to external memory, a CSYNC after it cures that,
+ * a NOP doesn't (dev/docs/engines.md rule 12). The same bits. Also right after the loops GCC may place below render's
+ * return, where the build's static check, which reads the listing in order, would miss render's own. */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
 }
 
 static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -285,6 +297,7 @@ static inline void stereo_block(const Mix *k, fract32 *lp, int drive)
     }
     lp[0] = lp_l;
     lp[1] = lp_r;
+    drain();
 }
 
 /*
@@ -379,6 +392,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         saw_wraps(s_saws[0], c0, ic, rc);
     } else {
         for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) s_saws[0][i] = 0;
+        drain();
     }
     uint32_t incs[2][SIDE], recips[2][SIDE], top = 0;
     for (int g = 0; g < 2; g++) {
@@ -402,6 +416,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
         fract32 *acc = s_saws[1 + g];
         if (!fade) {   /* the scratch holds another voice's block */
             for (int i = 0; i < OPZ_BLOCK_FRAMES; i++) acc[i] = 0;
+            drain();
             continue;
         }
         uint32_t a = saw[0], b = saw[1], c = saw[2];
@@ -477,6 +492,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     OPZ_ADSR_LEVEL(env) = level;
     s->lp_l = lp[0];
     s->lp_r = lp[1];
+    drain();
 }
 
 OPZ_EXPORTS_INSTRUMENT();

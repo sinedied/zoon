@@ -4,10 +4,10 @@
   "summary": "JP-8000-style supersaw, with drive and stereo spread.",
   "memoryslot": 20,
   "cflags": ["-mspecld-anomaly", "-mcsync-anomaly"],
-  "engine_version": 8,
+  "engine_version": 9,
   "plug": {
     "id": 62907,
-    "version": 8,
+    "version": 9,
     "name": "supasaw",
     "trackmask": 240,
     "flags": 24,
