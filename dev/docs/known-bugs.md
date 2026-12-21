@@ -11,6 +11,7 @@ OS 1.2.45 bugs that zoon's users or engines run into, with what works on stock f
 | KB-5 | Removing a plug never frees its engine's memory slot | one engine per slot, forever |
 | KB-6 | A two-folder upload is dropped and reported done | uploads one folder deep, verify by reading back |
 | KB-7 | A crash can leave no crash log | watch the live log while testing |
+| KB-8 | TE's tape starts on the last tape plug's state after a switch | a tape engine keeps its state word at `0x18` at 0 |
 
 ## KB-1: the track filter sticks after a pattern change
 
@@ -56,3 +57,11 @@ OS 1.2.45 bugs that zoon's users or engines run into, with what works on stock f
 
 - **Symptom**: the OP-Z reboots, `system.log` stops, and no `crash0N.log` or exception line is written (once so far, Q-24) [proven]. A hang never leaves a log.
 - **Workaround**: while testing an engine, keep `opz log --debug --verbose --out FILE` running: its last lines survive ([device.md § Live log](device.md#live-log-over-usb-debug-mode)).
+
+## KB-8: TE's tape starts on the last tape plug's state
+
+- **Symptom**: with a zoon tape effect on one pattern and TE's tape on another (or picked live), TE's tape can stick in a loop after the switch while the sequencer plays: the tracks marked for tape are replaced by a short loop that never ends (the ducker held at full) until the tape's plug changes again [proven in the emulator, 2026-12-21: `orbit` v7 after almost every switch with a white key in TE's tape's first step, `gater` v18 and `buffer` v18 after a note or an effect held about a minute]. A user reported freezes when changing tape effects while playing ([Q-tape-switch](open-questions.md#q-tape-switch-switching-tape-effects-while-playing)).
+- **Cause** [code, emulator]: `tapetwo`'s `init` writes only part of its 200-byte state (bytes 0–7, `0x14`, `0x1d`–`0x20`, `0x24`–`0xa3`, `0xc0`–`0xc1`). Its place in the step, the word at `0x18`, keeps the last plug's value until its first step change, and a white key in that step adds it to the new loop's head: past half a step, the loop never reaches its end. The other bytes it leaves are harmless, each set to extreme values in the emulator. On a stock OP-Z the tape has one plug and the state is always its own. Details: [host.md](host.md#tape-track).
+- **Workaround**: zoon's tape engines keep the state word at `0x18` at 0 (`buffer` v19, `gater` v19, `orbit` v8, the FX template's `te_tape_step`), and `opz crashcheck` fails a tape effect that writes it. Another tool's tape effect may not: don't switch between it and TE's tape while playing.
+- **Fix idea** [idea]: clear the whole 200-byte state in the FX plug switch (`0x8012ced0`) before `init`.
+- **Verify**: the [tape effect hardware check](../../.agents/skills/opz-engine/references/kinds.md#tape-effect-hardware-check), step 5.
