@@ -14,7 +14,7 @@ import {
   verifyEngine,
 } from "@zoon/core";
 import type { EngineDir } from "./engine-dir.ts";
-import { hangTraps } from "./static-checks.ts";
+import { ddrLoops, hangTraps } from "./static-checks.ts";
 import type { Toolchain } from "./toolchain.ts";
 import { writeTweakHeader } from "./tweaks.ts";
 import { runOrThrow } from "./util.ts";
@@ -110,7 +110,10 @@ export function deviceBuild(
   /* a genome engine carries exactly one genome block for the install to fill (opz_genome.h), other engines none */
   const genome = genomeProblem(bytes, e.manifest.genome === true);
   if (genome) problems.push(`genome: ${genome}`);
-  const report = problems.length ? { ...verified, ok: false, errors: [...verified.errors, ...problems] } : verified;
+  /* a loop writing the engine's statics with no CSYNC after it: a warning, `crashcheck --trace` checks every store */
+  const notes = ddrLoops(listing, window).map((f) => `DDR loop in ${f.function} ${f.detail}`);
+  const checked = notes.length ? { ...verified, warnings: [...verified.warnings, ...notes] } : verified;
+  const report = problems.length ? { ...checked, ok: false, errors: [...checked.errors, ...problems] } : checked;
   const size = (name: string) =>
     elf.sections.filter((s) => s.name === name || s.name.startsWith(`${name}.`)).reduce((n, s) => n + s.size, 0);
   const sizes = {

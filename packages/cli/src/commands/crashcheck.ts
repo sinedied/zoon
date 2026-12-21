@@ -3,16 +3,26 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { type Preset, validatePresets } from "@zoon/core";
 import type { Command } from "../command.ts";
-import { type BenchRun, type Finding, runBench, runSoak, type SoakStats } from "../engine/bench.ts";
+import {
+  type BenchRun,
+  type Finding,
+  runBench,
+  runSoak,
+  type SoakStats,
+  TRACE_BLOCKS,
+  traceBench,
+  traceCases,
+} from "../engine/bench.ts";
 import { crashCases, SOAK_CASE_BLOCKS, soakCases } from "../engine/cases.ts";
 import { benchBuildDir, deviceBuild } from "../engine/device.ts";
 import { fxTrack, loadEngine, offeredTracks, readJson, rel } from "../engine/engine-dir.ts";
 import { GENOME_OPTIONS, GENOME_USAGE, genomeOptions } from "../engine/genomes.ts";
-import { STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.ts";
+import { ddrLoops, STACK_ERROR, STACK_WARN, staticChecks } from "../engine/static-checks.ts";
 import { requireToolchain } from "../engine/toolchain.ts";
+import { auditFindings } from "../engine/trace-audit.ts";
 import { EXIT, exists, guard, parse, UsageError } from "../engine/util.ts";
 
-const usage = `usage: opz crashcheck <engine-dir> [--full | --soak BLOCKS [--seed S] [--jobs N] [--deep]]
+const usage = `usage: opz crashcheck <engine-dir> [--full | --trace | --soak BLOCKS [--seed S] [--jobs N] [--deep]]
                        [--genome G | --genomes N [--genome-seed S]] [--define NAME[=V]]... [--static-only] [--slot N]
                        [--release-sdk] [--toolchain DIR] [--json]
 
@@ -37,6 +47,14 @@ cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words ou
 
   --release-sdk     check the engine built with plug.json's SDK, keeping the current checks
   --full            longer cases (64 blocks instead of 24)
+  --trace           the trace audit, for the two OP-Z hangs no simulator reproduces: the cases (cut to ${TRACE_BLOCKS} blocks,
+                    no half-written note-ons) split over --jobs simulators, each traced (instructions and registers).
+                    Each executed branch's wrong side, and each return or indirect jump's previous target, is walked
+                    for a load through a P or I register into a window that hangs the core (SPI2, SMC, MMRs: an
+                    error, elsewhere outside L1, L2 and DDR: a warning, dev/docs/engines.md rule 10). Each hardware
+                    loop that stores to external memory (the slot's statics, the FX pool) needs a CSYNC or SSYNC
+                    before the engine returns to the OS (an error, rule 12). Minutes per
+                    run: force each mode with --define. Run it before an engine goes on an OP-Z
   --soak BLOCKS     instead of the cases, a soak: BLOCKS blocks of random events (latches, knobs turning at any speed,
                     LFO words, note-ons and steals on random voices, note-offs, glides, extreme pitch; effects: notes,
                     re-sends, bend, loud and silent input, plug re-selects, pool wipes), every check on every call.
@@ -46,7 +64,7 @@ cases: P1/P2 corners, every preset (held, then the knobs moving), P1/P2 words ou
                     with what to replay; a case that prints nothing for 2 minutes is stopped as a hang (an endless
                     loop: what freezes an OP-Z)
   --seed S          the soak's first seed (default 1): --soak B --seed S replays the first B blocks of seed S's case
-  --jobs N          soak cases run at once (default: half the cores)
+  --jobs N          soak cases, or the trace's simulators, run at once (default: half the cores)
   --deep            the soak renders every half-written state of those note-ons, not 4: slower (ph3 by 40%), the
                     same events, to confirm a freeze or a crash on a seed's replay
 ${GENOME_USAGE}: the
@@ -78,6 +96,7 @@ export default {
           seed: { type: "string" },
           jobs: { type: "string" },
           deep: { type: "boolean" },
+          trace: { type: "boolean" },
           define: { type: "string", multiple: true },
           ...GENOME_OPTIONS,
         },
@@ -95,8 +114,13 @@ export default {
         throw new UsageError("--soak needs a number of blocks");
       if (soakBlocks !== null && (values.full || values["static-only"]))
         throw new UsageError("--soak replaces --full's cases and needs the simulator");
-      if (soakBlocks === null && (values.seed !== undefined || values.jobs !== undefined || values.deep))
-        throw new UsageError("--seed, --jobs and --deep go with --soak");
+      if (soakBlocks === null && (values.seed !== undefined || values.deep))
+        throw new UsageError("--seed and --deep go with --soak");
+      if (soakBlocks === null && !values.trace && values.jobs !== undefined)
+        throw new UsageError("--jobs goes with --soak or --trace");
+      const trace = !!values.trace;
+      if (trace && (soakBlocks !== null || values.full || values["static-only"]))
+        throw new UsageError("--trace runs its own cases in the simulator: not with --soak, --full or --static-only");
       const deep = !!values.deep;
       const replayDeep = deep ? " --deep" : "";
       const seed = values.seed === undefined ? 1 : Number(values.seed);
@@ -127,18 +151,22 @@ export default {
       let callbacks: string[] = [];
 
       const allCases =
-        soakBlocks === null
-          ? crashCases(e.kind, presets, !values.full, fxTrack(e))
-          : soakCases(e.kind, offeredTracks(e), soakBlocks, seed, presets);
+        soakBlocks !== null
+          ? soakCases(e.kind, offeredTracks(e), soakBlocks, seed, presets)
+          : trace
+            ? traceCases(crashCases(e.kind, presets, true, fxTrack(e)))
+            : crashCases(e.kind, presets, !values.full, fxTrack(e));
+      let audit: Awaited<ReturnType<typeof traceBench>>["audit"] | null = null;
       let soak: ReturnType<typeof soakSummary> | null = null;
       let crashes: Array<NonNullable<BenchRun["crash"]> & { seed?: number }> = [];
       if (values["static-only"]) {
         const b = deviceBuild(e, tc, slot, defines, benchBuildDir(e));
         if (!b.report.ok) throw new Error(`the device build does not verify:\n${b.report.errors.join("\n")}`);
         usedSlot = b.slot;
-        const st = staticChecks(readFileSync(b.lst, "utf8"));
+        const listing = readFileSync(b.lst, "utf8");
+        const st = staticChecks(listing);
         ({ stack, divisions, callbacks } = st);
-        findings.push(...st.findings);
+        findings.push(...st.findings, ...ddrLoops(listing, b.window));
       } else {
         const progress = (i: number, run: BenchRun) => {
           if (values.json) return;
@@ -156,8 +184,8 @@ export default {
             `${e.name}: soaking ${soakBlocks} blocks${deep ? " (deep)" : ""} in ${allCases.length} case(s), seeds ${seed}-${seed + allCases.length - 1}, ${Math.min(jobs, allCases.length)} at a time`,
           );
         if (genomes && genomes.length > 1) {
-          if (soakBlocks !== null)
-            throw new UsageError("--genomes runs the cases: soak one genome at a time (--genome)");
+          if (soakBlocks !== null || trace)
+            throw new UsageError("--genomes runs the cases: soak or trace one genome at a time (--genome)");
           let failed = false;
           for (const g of genomes) {
             const r = runBench(e, tc, allCases, { torn: true, slot, defines, genome: g.bytes });
@@ -174,7 +202,9 @@ export default {
           soakBlocks === null
             ? null
             : await runSoak(e, tc, allCases, { jobs, slot, defines, deep, onCase: progress, genome });
-        const r = soaked ?? runBench(e, tc, allCases, { torn: true, slot, defines, genome });
+        const traced = trace ? await traceBench(e, tc, allCases, { slot, defines, genome, jobs }) : null;
+        const r = soaked ?? traced ?? runBench(e, tc, allCases, { torn: true, slot, defines, genome });
+        if (traced) audit = traced.audit;
         usedSlot = r.build.slot;
         crashes = soaked ? soaked.crashes : r.crash ? [r.crash] : [];
         if (soakBlocks !== null)
@@ -182,9 +212,15 @@ export default {
             r.cases.flatMap((c) => (c.soak ? [c.soak] : [])),
             r.cases,
           );
-        const st = staticChecks(readFileSync(r.build.lst, "utf8"));
+        const listing = readFileSync(r.build.lst, "utf8");
+        const st = staticChecks(listing);
         ({ stack, divisions, callbacks } = st);
-        findings.push(...st.findings, ...r.findings);
+        /* the trace reads every store's address: the static warning would only repeat its findings */
+        findings.push(
+          ...st.findings,
+          ...r.findings,
+          ...(audit ? auditFindings(audit) : ddrLoops(listing, r.build.window)),
+        );
         used = r.stacks;
         scratch = r.scratch;
         crash = r.crash;
@@ -244,6 +280,7 @@ export default {
               findings,
               crash,
               ...(soak ? { soak: { blocks: soakBlocks, seed, jobs, deep, ...soak, crashes } } : {}),
+              ...(audit ? { trace: { ...audit, hits: undefined } } : {}),
             },
             null,
             2,
@@ -257,6 +294,12 @@ export default {
             ? `, soak of ${soakBlocks} blocks: ${cases} of ${allCases.length} cases in ${seconds.toFixed(1)} s`
             : `, ${cases} of ${allCases.length} cases run in ${seconds.toFixed(1)} s`;
         console.log(`${e.name} (slot ${usedSlot}): ${verdict}: ${errors} error(s), ${warnings} warning(s)${ran}`);
+        if (audit)
+          console.log(
+            `  trace: ${audit.instructions} engine instructions, ${audit.branches} branches and ${audit.returns} returns ` +
+              `walked (${audit.changed} returns or indirect jumps to another target than their last), ` +
+              `${audit.loopRuns} hardware loop runs (${audit.ddrLoopRuns} storing to external memory)`,
+          );
         if (soak?.render) {
           const r = soak.render;
           console.log(

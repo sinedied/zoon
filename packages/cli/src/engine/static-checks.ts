@@ -242,6 +242,70 @@ function pointerOrigin(
 }
 
 /**
+ * A hardware loop that stores through a pointer into the engine's slot (its statics, in external memory on the OP-Z),
+ * with no CSYNC or SSYNC after it before control returns to the OS: after the loop in its function, or anywhere in
+ * every caller on the way up to an entry point (control flow ignored, as `otoh` and `buffer` end their renders with
+ * one; a function no call names is taken as called through a pointer by every function that calls one). An
+ * interrupt returning into such a loop can hang the core (dev/docs/engines.md rule 12, `buffer`, `helix` v7). A
+ * warning: only pointers the listing traces to the slot are seen (not one loaded from memory, such as a pointer in a
+ * struct), so `opz crashcheck --trace`, which reads the address each store writes, is the check that counts.
+ */
+export function ddrLoops(listing: string, window: { base: number; size: number }): Finding[] {
+  const lo = window.base >>> 16;
+  const hi = (window.base + window.size - 1) >>> 16;
+  const inSlot = (h: number) => h >= lo && h <= hi;
+  const funcs = parseListing(listing);
+  const sites = new Map<string, Array<[string, number]>>();
+  for (const [fn, insns] of funcs)
+    insns.forEach(([, x], k) => {
+      for (const c of x.matchAll(CALL_RE)) {
+        const callee = cname(c[1]!);
+        sites.set(callee, [...(sites.get(callee) ?? []), [fn, k]]);
+      }
+    });
+  const sync = (rows: Array<[number, string]>) => rows.some(([, x]) => /\b[CS]SYNC\b/.test(x));
+  const viaPointer = [...funcs].filter(([, rows]) => rows.some(([, x]) => /\bCALL \(P/.test(x))).map(([f]) => f);
+  /* a CSYNC after row k of fn (k < 0: anywhere in it), or in every caller up to an entry point */
+  const synced = (fn: string, k: number, path: ReadonlySet<string>): boolean => {
+    if (sync(funcs.get(fn)!.slice(k + 1))) return true;
+    if (ENTRY_POINTS.includes(fn) || path.has(fn)) return false;
+    const callers = sites.has(fn) ? [...new Set(sites.get(fn)!.map(([c]) => c))] : viaPointer;
+    return callers.length > 0 && callers.every((c) => synced(c, -1, new Set([...path, fn])));
+  };
+  const findings: Finding[] = [];
+  for (const [fn, insns] of funcs) {
+    const at = new Map(insns.map(([a], k) => [a, k]));
+    for (const [addr, insn] of insns) {
+      const m = LSETUP_RE.exec(insn);
+      if (!m) continue;
+      const i0 = at.get(Number.parseInt(m[1]!, 16));
+      const i1 = at.get(Number.parseInt(m[2]!, 16));
+      if (i0 === undefined || i1 === undefined || i1 < i0) continue;
+      const toSlot = insns.slice(i0, i1 + 1).some(([, x], k) =>
+        parts(x).some((p) => {
+          const st = STORE_RE.exec(p);
+          return !!st && st[1] !== "SP" && st[1] !== "FP" && pointerOrigin(insns, i0 + k, st[1]!, inSlot) === "slot";
+        }),
+      );
+      if (!toSlot || synced(fn, i1, new Set())) continue;
+      findings.push({
+        level: "warning",
+        check: "DDR loop",
+        function: fn,
+        case: "",
+        detail:
+          `0x${addr.toString(16)}: a hardware loop stores to the engine's statics (in its slot, external memory on ` +
+          "the OP-Z) and no CSYNC or SSYNC follows before control returns to the OS: an interrupt returning into " +
+          "such a loop can hang the OP-Z. Keep per-block buffers on the stack, or CSYNC after the loop or at the " +
+          "end of render (dev/docs/engines.md rule 12). `opz crashcheck --trace` checks every loop's stores at run " +
+          "time",
+      });
+    }
+  }
+  return findings;
+}
+
+/**
  * The hang trap: a short hardware loop (up to HANG_TRAP_MAX instructions) with a multiply, a load from the engine's
  * slot (its tables and statics, in cached external memory) and, as its last instruction, a store alone in it to
  * memory outside the slot (the stack, a pointer argument, the voice state). In C, a per-block or per-note loop that

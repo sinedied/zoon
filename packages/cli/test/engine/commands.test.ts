@@ -49,7 +49,7 @@ describe("exit codes", () => {
     expect(await verify.run(["/nonexistent.engine"])).toBe(2);
     const synth = join(paths().templates, "synth");
     expect(await crashcheck.run([synth, "--slot", "58", "--deep"])).toBe(2);
-    expect(out.join("\n")).toMatch(/--seed, --jobs and --deep go with --soak/);
+    expect(out.join("\n")).toMatch(/--seed and --deep go with --soak/);
   });
 
   it("keeps an engine without its doc, icon and released status row out of the catalog", async () => {

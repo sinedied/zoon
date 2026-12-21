@@ -7,9 +7,11 @@
  */
 
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { Worker } from "node:worker_threads";
 import {
   blocksFromElf,
   blocksWithGenome,
@@ -27,6 +29,8 @@ import type { EngineDir } from "./engine-dir.ts";
 import { workingSdk } from "./sdk.ts";
 import { cArray, tablesSource } from "./tables.ts";
 import type { Toolchain } from "./toolchain.ts";
+import { mergeAudits, type TraceAuditReport } from "./trace-audit.ts";
+import type { TraceJob } from "./trace-worker.ts";
 import { paths, type RunResult, run, runOrThrow } from "./util.ts";
 
 const HOST = { base: 0x80000000, size: 0x100000 };
@@ -386,6 +390,95 @@ const region = (r: { base: number; size: number }) => [
   "--memory-region",
   `0x${r.base.toString(16)},0x${r.size.toString(16)}`,
 ];
+
+/** Cases cut to this many blocks in the trace audit (the trace slows the simulator about 50 times): each code path
+ * runs within a case's first blocks. */
+export const TRACE_BLOCKS = 8;
+
+/** The cases, each cut to TRACE_BLOCKS blocks where that keeps its events (a release, retriggers, knob moves). Stream,
+ * wipe, re-select and soak cases keep their length. */
+export function traceCases(cases: readonly BenchCase[]): BenchCase[] {
+  return cases.map((c) => {
+    if (c.stream || c.wipe || c.reinit || c.soak || c.blocks <= TRACE_BLOCKS) return c;
+    const blocks = Math.max(TRACE_BLOCKS, c.releaseAt + 2, c.warmup + 2);
+    return blocks >= c.blocks ? c : { ...c, blocks };
+  });
+}
+
+/** The trace audit's run (opz crashcheck --trace): the cases split over `jobs` simulators, each traced (instructions and
+ * registers) into its own audit (trace-audit.ts), merged, with the runs' own checks. No renders of half-written
+ * note-ons (the same code paths, the crash cases' job). Work files in build/bench/trace-jN. */
+export async function traceBench(
+  e: EngineDir,
+  tc: Toolchain,
+  cases: readonly BenchCase[],
+  opts: BenchOptions & { slot?: number; jobs?: number } = {},
+): Promise<BenchResult & { audit: TraceAuditReport }> {
+  const t0 = Date.now();
+  const build = deviceBuild(e, tc, opts.slot, opts.defines, benchBuildDir(e));
+  if (!build.report.ok)
+    throw new Error(`the device build of ${e.name} does not verify:\n${build.report.errors.join("\n")}`);
+  const elf = parseElf32(new Uint8Array(readFileSync(build.elf)));
+  const img: Image = {
+    name: e.name,
+    slot: build.slot,
+    window: build.window,
+    isFx: e.kind === "fx",
+    onTape: offeredOnTape(e),
+    lay: layout(engineBlocks(elf, opts.genome), build.window.base, build.window.size),
+    elf: build.elf,
+  };
+  const listing = readFileSync(build.lst, "utf8");
+  const bo: BenchOptions = { ...opts, torn: false };
+  const jobs = Math.max(1, Math.min(opts.jobs ?? 1, cases.length));
+  const chunks = Array.from({ length: jobs }, (_, j) => cases.filter((_, i) => i % jobs === j));
+  const runs = await Promise.all(
+    chunks.map(async (chunk, j) => {
+      const work = join(e.build, "bench", `trace-j${j}`);
+      mkdirSync(work, { recursive: true });
+      const driver = buildDriver(img, work, tc, chunk, bo);
+      const args = simArgs(driver);
+      const job: TraceJob = {
+        run: tc.run,
+        args: [...args.slice(0, -1), "--trace-insn=on", "--trace-register=on", driver],
+        listing,
+        window: build.window,
+      };
+      const worker = new Worker(new URL("./trace-worker.ts", import.meta.url), { workerData: job });
+      const [done] = (await once(worker, "message")) as [
+        { code: number; stdout: string; stderr: string; report: TraceAuditReport },
+      ];
+      await worker.terminate();
+      const r: RunResult = { code: done.code, stdout: done.stdout, stderr: done.stderr, timedOut: false };
+      return { run: interpret(img, work, tc, chunk, r, bo, t0), audit: done.report };
+    }),
+  );
+  const findings: Finding[] = [];
+  const seen = new Set<string>();
+  const stacks: Record<string, number> = {};
+  for (const { run } of runs) {
+    for (const f of run.findings) {
+      const key = `${f.check}/${f.function}/${f.detail}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push(f);
+    }
+    for (const [k, v] of Object.entries(run.stacks)) stacks[k] = Math.max(stacks[k] ?? 0, v);
+  }
+  return {
+    slot: build.slot,
+    initModuleCycles: Math.max(...runs.map(({ run }) => run.initModuleCycles)),
+    memRequest: runs[0]?.run.memRequest ?? 0,
+    cases: runs.flatMap(({ run }) => run.cases),
+    stacks,
+    scratch: Math.max(...runs.map(({ run }) => run.scratch)),
+    findings,
+    crash: runs.find(({ run }) => run.crash)?.run.crash ?? null,
+    seconds: (Date.now() - t0) / 1000,
+    build,
+    audit: mergeAudits(runs.map((x) => x.audit)),
+  };
+}
 
 /** An `.engine` file's load blocks (LDR), and the slot whose window holds them. */
 export function binaryImage(bytes: Uint8Array, slot?: number): { blocks: LoadBlock[]; slot: number } {
