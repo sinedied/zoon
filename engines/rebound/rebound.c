@@ -46,7 +46,7 @@
  * the start == right stereo swap). Cold per-block helpers stay out of line so renderFX keeps a single-segment fast
  * path (~200 B stack typical, 312 B worst case).
  *
- * CPU (`opz cycles`, measured on version 16's code, 44 cases): steady / max 80 / 83 at P2 128, 86 / 110 at P2 255,
+ * CPU (`opz cycles`, measured on version 17's code, 44 cases): steady / max 80 / 83 at P2 128, 86 / 110 at P2 255,
  * 83 / 86 at P2 0, 70-74 holding, 105 in a hold fade block. Worst block across all 24 FX keys and OS streams 122
  * (key 11, knobs moving), mean 86 (budget target 150, max 200). Pool traffic: 384 accesses to 17 distinct 32-byte
  * lines (0.5 KB) per block at key 11, 0.3 KB written per block at most, 0 KB in init.
@@ -128,6 +128,16 @@ static const int16_t k_loop_hp[30] = {  116,  146,  185,  231,  290,  367,  457,
 
 /* a + (b - a) f, f in Q16 (0 .. 65536) */
 static int32_t lerp16(int32_t a, int32_t b, int32_t f) { return a + (((b - a) * f) >> 16); }
+
+/* After the loops that store to the pool (the leaves' line writes, in external memory) and before returning to the
+ * OS: CSYNC. A BF707 core can hang when an interrupt returns into a hardware loop storing to external memory, a CSYNC
+ * after it cures that, a NOP doesn't (dev/docs/engines.md rule 12). The same bits. */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
 
 /* Once at boot: FX1's whole pool (FX2's is 256 KB: init sizes the lines by the track). */
 uint32_t initModule(uint32_t version, const ModuleCallbackInterface *cb, uint32_t *memRequest)
@@ -1107,6 +1117,7 @@ void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const frac
     s->tone[1] = u.yb;
     s->low = u.yl;
     s->gain = u.g;
+    drain();
 }
 
 OPZ_EXPORTS_FX();

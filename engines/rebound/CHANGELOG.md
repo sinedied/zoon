@@ -1,5 +1,6 @@
 # rebound changelog
 
+- **17**: no sound change: hardened against a rare freeze on the OP-Z, a sync after the loops that write its delay lines (`opz crashcheck --trace`). Restart the OP-Z after the update.
 - **16**: echo volume matches TE's delay (TE's +3.5 dB soft-clip return curve on the wet output, and OP-Z 0 dB pan law left of P2's centre so P2 0 mono sums both sides instead of halving them).
 - **15**: device file renamed from `pingpong` to `rebound`; released.
 - **14**: the timing key's LED stays lit after the sequencer's resets (every note on the track relights it).
