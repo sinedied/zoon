@@ -65,14 +65,16 @@
  * block ramped across it, the pool cleared in init (as TE's fdnreverb), sleep without clearing. The
  * steady loops are Blackfin asm (parallel issue, software pipelined), each with a C reference that gives the same
  * bits (the simulator and the WASM build run the C). The loops that write the pool put no other memory access beside
- * a store, a CSYNC after them and at the end of renderFX (version 12, dev/docs/open-questions.md, Q-buffer). The slot
- * is full (44 bytes free at version 12): the tone's tables have 33 points (within 0.2 % of 65-point curves), the rarely
+ * a store, a CSYNC after them (version 12, dev/docs/open-questions.md, Q-buffer) and on every way out of renderFX and
+ * init (version 13, dev/docs/engines.md rule 12). The slot
+ * is full (80 bytes free at version 13): the tone's tables have 33 points (within 0.2 % of 65-point curves), the rarely
  * run code is compiled for size and the lines' lengths are a table.
  *
- * CPU (`opz cycles`, measured on version 12's code, every key): settled, plain, 240 cycles per sample at P1 0, 293 at
- * P1 255 with the echoes (keys 0 .. 2 of a bank), 242 without; the grit +8, the halo +18: 318 at the most. While space
- * or blur move ~339 (362 with the halo), 365 at the worst block (395 with the halo; 379 on a random walk of P1, P2 and
- * keys). Version 12's store rule and CSYNCs cost +3.8 of these (the diffuser's steps a sixth bundle a frame +2, the
+ * CPU (`opz cycles`, measured on version 13's code, every key): settled, plain, 239 cycles per sample at P1 0, 291 at
+ * P1 255 with the echoes (keys 0 .. 2 of a bank), 240 without; the grit +8, the halo +24: 323 at the most. While space
+ * or blur move ~329 (354 with the halo), 351 at the worst block (381 with the halo; 365 on a random walk of P1, P2 and
+ * keys). Version 13's CSYNCs on every way out cost nothing measurable; the SDK's helpers of 2026-12-20 took ~2 off the
+ * settled figures and ~10 off the moving ones. Version 12's store rule and CSYNCs cost +3.8 of these (the diffuser's steps a sixth bundle a frame +2, the
  * grit's hold an eleventh +0.6, the CSYNCs ~1.8). On the OP-Z 400 .. 499 (a meter build, version 2). Under TE's
  * fdnreverb (~398), over its reverb (374) at the halo's worst; over zoon's effect budget (150, 200 at the worst). The
  * marks' check adds ~0.5; a rebuild after the OS zeroed the pool takes one block of 140, silent. Pool traffic at key
@@ -350,6 +352,15 @@ static const ModuleCallbackInterface *s_cb;
 #define COLD static __attribute__((noinline))
 #define NO_LIBCALLS static __attribute__((noinline))
 #endif
+
+/* Before control goes back to the OS after a loop that stored to the pool: an interrupt returning into such a loop
+ * can hang the BF707 (dev/docs/engines.md rule 12). */
+INLINE void csync(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
 
 /* Clears n words, a store a cycle (opz_clear's bytes are volatile: 1408 of them cost a block 40 cycles a sample). */
 NO_LIBCALLS void clear32(void *p, int32_t n)
@@ -708,6 +719,7 @@ void init(void *state, uint32_t track, uint32_t arg2, void *mem, void *scratch)
     s->mem = mem;
     s->c = (Ctl *)s->mem;
     setup(s, 1);
+    csync();
 }
 
 void onNoteOn(int note, uint8_t velocity, void *state, const uint32_t *params)
@@ -2199,10 +2211,8 @@ COLD void finish(Ctl *c, int32_t loud, int32_t tail)
 
 
 
-SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
-                    fract32 gain)
+static SMALL void render_block(const uint32_t *params, void *state, const fract32 *in, fract32 *out, fract32 gain)
 {
-    (void)pitchBend;
     State *s = state;
     fract32 *dst = out ? out : (fract32 *)in;
     if (!s->mem) {                                           /* master or tape: the mix stays as it is */
@@ -2263,10 +2273,16 @@ SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, cons
     if (c->ha.mode) halo(c, x);
     int32_t tail = stage_mix(c, x, dst, c->gain_l, c->dg_l, c->gain_r, c->dg_r);
     finish(c, loud, tail);
-#if defined(__bfin__)
-    /* no cache fill or victim of the pool's loops in flight back in the OS (dev/docs/open-questions.md, Q-buffer) */
-    __asm__ volatile("CSYNC;" ::: "memory");
-#endif
+}
+
+/* The block, then a CSYNC on every way out: the early returns end in clear32's loop or setup's, which a tail call would
+ * hand straight back to the OS. */
+SMALL void renderFX(const uint32_t *params, fract32 pitchBend, void *state, const fract32 *in, fract32 *out,
+                    fract32 gain)
+{
+    (void)pitchBend;
+    render_block(params, state, in, out, gain);
+    csync();
 }
 
 OPZ_EXPORTS_FX();
