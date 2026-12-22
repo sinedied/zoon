@@ -37,11 +37,12 @@
  * note-offs, octave pages +-2 (read from the OS's code). Each degrades safely: without them retrig plays, the hits
  * are the same, the pages fold.
  *
- * CPU (`opz cycles`, measured on version 1's code; per sample per voice): mean 74-148 by key (the ride, with two
- * modulators ringing 2.5 s, the costliest), worst block 176 (180 at a loop mode's repeat); target 150, sustained 167,
+ * CPU (`opz cycles`, measured on version 2's code; per sample per voice): mean 73-136 by key (the ride, with two
+ * modulators ringing 2.5 s, the costliest), worst block 161 (166 at a loop mode's repeat); target 150, sustained 167,
  * one block 188. `--define FUME_FORCE_KEY=n`, `FUME_FORCE_PAGE=n`, `FUME_FORCE_MODE=0..3` or `FUME_FORCE_GRIT=byte`
  * times one key, page, play mode or release value. All C, no asm: the loops keep their values in 16-bit pairs and
- * single-cycle multiplies. The voice state is 188 of its 280 bytes.
+ * single-cycle multiplies. The voice state is 188 of its 280 bytes. A CSYNC at render's end (rule 12, drain()), the
+ * same bits as version 1.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -119,6 +120,16 @@ static uint32_t s_rng = 0x6d2b79f5u;   /* onNoteOn's draws (randomness) */
 /* The voice's mono signal over the block: the carrier at most a quarter of full scale, the noise on top. Shared by every voice: the OS renders voices one
  * after the other and every call writes what it reads. */
 static fract32 s_buf[OPZ_BLOCK_FRAMES];
+
+/* CSYNC at render's end: its operators', noise's and output's hardware loops store to s_buf (a static: the slot,
+ * external memory), and a BF707 core can hang when an interrupt returns into such a loop; a CSYNC after it cures that,
+ * a NOP doesn't (dev/docs/engines.md rule 12). The same bits. */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
 
 static inline int32_t clampi(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 static inline int32_t dial(uint32_t p) { return opz_param_u16(p); }
@@ -814,6 +825,7 @@ __attribute__((optimize("Os"))) void render(fract32 *out, uint32_t pitch, int32_
     s->gains.r = gr1;
     s->lvl = sum;
     s->pos += OPZ_BLOCK_FRAMES;
+    drain();
 }
 
 OPZ_EXPORTS_INSTRUMENT();
