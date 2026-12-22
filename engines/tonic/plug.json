@@ -3,10 +3,10 @@
   "kind": "drum",
   "summary": "A synthesized 24-key drum kit: kicks, snares, claps, toms, perc and TR-808-style hats; P2 a per-model macro.",
   "memoryslot": 24,
-  "engine_version": 1,
+  "engine_version": 2,
   "plug": {
     "id": 62903,
-    "version": 1,
+    "version": 2,
     "name": "tonic",
     "trackmask": 15,
     "flags": 8,

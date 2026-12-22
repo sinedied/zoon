@@ -35,10 +35,11 @@
  *
  * Same ground rules as every engine: integers only, no division in the sample loop, P1 and P2 read every block,
  * level, pan and velocity applied here (opz_voice_gains): about -11 dBFS per hit at level 200, velocity 127 (the
- * drive's ceiling).
+ * drive's ceiling). A CSYNC after the loops into the s_buf and s_src statics and at render's end (rule 12, drain()),
+ * the same bits.
  *
- * CPU (`opz cycles`, measured on version 1's code): 101 cycles per sample per voice, 122 while P1 and P2 move, worst
- * block 147 (target 150, hard 167); the hats cost most, 127, 143 and 146. The voice state is 252 of its 280 bytes.
+ * CPU (`opz cycles`, measured on version 2's code): 101 cycles per sample per voice, 120 while P1 and P2 move, worst
+ * block 144 (target 150, hard 167); the hats cost most, 127, 141 and 144. The voice state is 252 of its 280 bytes.
  */
 #include "opz_dsp.h"
 #include "opz_engine.h"
@@ -391,9 +392,21 @@ void onNoteOff(int note, void *state)
  */
 static fract32 s_buf[OPZ_BLOCK_FRAMES], s_src[OPZ_BLOCK_FRAMES];
 
+/* CSYNC at render's end, after the loops into s_buf and s_src (statics: the slot, external memory). A BF707 core can
+ * hang when an interrupt returns into a hardware loop storing to external memory, a CSYNC after it cures that, a NOP
+ * doesn't (dev/docs/engines.md rule 12). The same bits. Also right after clear_buf's loop, which GCC places below
+ * render's return, where the build's static check, reading the listing in order, would miss render's own. */
+static inline void drain(void)
+{
+#if defined(__bfin__)
+    __asm__ volatile("CSYNC;" ::: "memory");
+#endif
+}
+
 static void clear_buf(void)
 {
     for (int j = 0; j < OPZ_BLOCK_FRAMES; j++) s_buf[j] = 0;
+    drain();
 }
 
 /* The tone: one or (duo) two sines from the host's table, the pitch ramping by di per sample, times the envelope
@@ -611,6 +624,7 @@ void render(fract32 *out, uint32_t pitch, int32_t pitchSlope, void *state, const
     s->gains.l = gl1;
     s->gains.r = gr1;
     s->pos += OPZ_BLOCK_FRAMES;
+    drain();
 }
 
 OPZ_EXPORTS_INSTRUMENT();
